@@ -1,0 +1,30 @@
+@if (pairs().length) {
+  <input
+    #search
+    type="search"
+    class="pairs__search"
+    aria-label="Search by fragrance"
+    placeholder="Search by fragrance"
+    (input)="query.set(search.value)"
+  />
+  <ul class="pairs__list">
+    @for (pair of matches().slice(0, limit()); track pair) {
+      <li class="pairs__row">
+        <span>{{ byId().get(pair.first)!.name }}</span>
+        <strong class="pairs__score">{{ pair.firstWins }} : {{ pair.secondWins }}</strong>
+        <span>{{ byId().get(pair.second)!.name }}</span>
+        <span class="pairs__details">
+          {{ pair.ties }} {{ pair.ties === 1 ? 'tie' : 'ties' }} · Last compared
+          {{ pair.lastCompared | date: 'mediumDate' }}
+        </span>
+      </li>
+    } @empty {
+      <li class="pairs__empty">No matching pairs.</li>
+    }
+    @if (matches().length > limit()) {
+      <li><button class="btn btn--cancel" (click)="limit.set(limit() + 50)">Show more</button></li>
+    }
+  </ul>
+} @else {
+  <p class="pairs__empty">Finish a round and save your answers to see wins, ties and dates here.</p>
+}

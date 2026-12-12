@@ -1,8 +1,12 @@
-<app-dialog-frame (arrow)="onArrow($event)" heading="Refine Ranking" class="refine">
-  @if (!showSummary() && cards(); as cards) {
+<app-dialog-frame
+  (arrow)="onArrow($event)"
+  [heading]="showHistory() ? 'Pair history' : 'Refine Ranking'"
+  class="refine"
+>
+  @if (!showHistory() && !showSummary() && cards(); as cards) {
     <p class="comparison__question">Which do you like more?</p>
     <p class="comparison__progress refine__progress">
-      Answered {{ session().answered }} · {{ moves().length }}
+      Answered {{ session().votes.length }} · {{ moves().length }}
       {{ moves().length === 1 ? 'change' : 'changes' }}
     </p>
 
@@ -41,13 +45,15 @@
         Done
       </button>
     </div>
+  } @else if (showHistory()) {
+    <app-pair-history [pairs]="savedPairs" [byId]="byId" />
   } @else {
     <div class="refine__summary">
       @if (!session().current) {
         <p class="refine__note">No more pairs to compare right now.</p>
       }
       <p class="refine__answered">
-        Answered {{ session().answered }} {{ session().answered === 1 ? 'pair' : 'pairs' }}
+        Answered {{ session().votes.length }} {{ session().votes.length === 1 ? 'pair' : 'pairs' }}
       </p>
 
       @if (moves().length > 0) {
@@ -67,7 +73,7 @@
       }
     </div>
 
-    <div class="modal__actions">
+    <div class="modal__actions refine__actions">
       <button
         class="btn btn--cancel refine__back"
         [disabled]="history().length === 0"
@@ -80,12 +86,25 @@
           Keep going
         </button>
       }
-      @if (moves().length > 0) {
+      @if (session().votes.length) {
         <button class="btn btn--cancel refine__cancel" (click)="dialog.close()">Cancel</button>
-        <button class="btn btn--confirm refine__apply" (click)="finish()">Apply</button>
-      } @else {
-        <button class="btn btn--confirm refine__apply" (click)="finish()">Close</button>
       }
+      <button class="btn btn--confirm refine__apply" (click)="finish()">
+        {{ moves().length ? 'Apply' : session().votes.length ? 'Save answers' : 'Close' }}
+      </button>
     </div>
   }
+
+  <div class="refine__footer">
+    @if (!showHistory() && !showSummary()) {
+      <span class="refine__label">{{ pairLabel() }}</span>
+    }
+    <button class="refine__history" (click)="showHistory.set(!showHistory())">
+      @if (showHistory()) {
+        ← Back to Refine
+      } @else {
+        Pair history · {{ savedPairs.length }}
+      }
+    </button>
+  </div>
 </app-dialog-frame>

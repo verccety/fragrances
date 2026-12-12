@@ -1,8 +1,40 @@
-@use '../../theme' as *;
+@use "../../theme" as *;
 
 .refine {
   &__actions {
     flex-wrap: wrap;
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid $gold-faint;
+    font:
+      0.78rem "DM Sans",
+      sans-serif;
+  }
+
+  &__label {
+    color: $text-dim;
+  }
+
+  &__history {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    color: $gold;
+    font: inherit;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
   }
 
   &__spacer {
@@ -14,7 +46,7 @@
     flex-direction: column;
     gap: 12px;
     padding: 8px 0;
-    font-family: 'DM Sans', sans-serif;
+    font-family: "DM Sans", sans-serif;
   }
 
   &__note,
@@ -63,7 +95,7 @@
   }
 
   &__no-changes {
-    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-family: "Cormorant Garamond", Georgia, serif;
     font-size: 1.15rem;
     color: $text-dim;
   }

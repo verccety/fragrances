@@ -1,48 +1,83 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
 import { FragranceStore } from './fragrance.store';
-import { ComparisonTimes } from './fragrance.refine';
+import {
+  Comparison,
+  ComparisonHistory,
+  PairStats,
+  recordPairs,
+  totalAnswers,
+} from './fragrance.comparisons';
 
-const STORAGE_KEY = 'fragrance-app.compared.v1';
+const TIMES_KEY: string = 'fragrance-app.compared.v1';
+const PAIRS_KEY: string = 'fragrance-app.pairs.v1';
 
-/**
- * When each fragrance was last compared in "Refine ranking", so sessions start from the ones
- * not checked for the longest time. Kept apart from the fragrances: exports and backups
- * don't include it, and losing it only makes the next session less targeted.
- */
 @Injectable({ providedIn: 'root' })
 export class ComparisonLog {
-  private readonly store = inject(FragranceStore);
-  private readonly state = signal<ComparisonTimes>(loadTimes());
+  private readonly store: FragranceStore = inject(FragranceStore);
+  private unsaved: ComparisonHistory | null = null;
 
-  public readonly lastCompared = this.state.asReadonly();
+  public snapshot(): ComparisonHistory {
+    const known: Set<string> = new Set(this.store.items().map((item) => item.id));
+    const times: unknown = this.unsaved?.lastCompared ?? read(TIMES_KEY);
+    const pairs: unknown = this.unsaved?.pairs ?? read(PAIRS_KEY);
+    return {
+      lastCompared:
+        times && typeof times === 'object' && !Array.isArray(times)
+          ? Object.fromEntries(
+              Object.entries(times).filter(([id, time]) => known.has(id) && isTime(time)),
+            )
+          : {},
+      pairs: Array.isArray(pairs)
+        ? pairs.filter(isPair).filter((pair) => known.has(pair.first) && known.has(pair.second))
+        : [],
+    };
+  }
 
-  public record(ids: readonly string[], now: number = Date.now()): void {
-    // Drop entries of fragrances that no longer exist.
-    const known = new Set(this.store.items().map((item) => item.id));
-    const times: Record<string, number> = Object.fromEntries(
-      Object.entries(this.state()).filter(([id]) => known.has(id)),
-    );
-    for (const id of ids) {
-      if (known.has(id)) { times[id] = now; }
+  public record(votes: readonly Comparison[], now: number = Date.now()): void {
+    if (!votes.length) {
+      return;
     }
-
-    this.state.set(times);
+    const previous: ComparisonHistory = this.snapshot();
+    const lastCompared: Record<string, number> = { ...previous.lastCompared };
+    for (const { upper, lower } of votes) {
+      lastCompared[upper] = lastCompared[lower] = now;
+    }
+    const pairs: PairStats[] = recordPairs(previous.pairs, votes, now);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(times));
+      localStorage.setItem(PAIRS_KEY, JSON.stringify(pairs));
+      localStorage.setItem(TIMES_KEY, JSON.stringify(lastCompared));
+      this.unsaved = null;
     } catch {
-      // Ignore quota/security errors; the log is only a hint.
+      this.unsaved = { lastCompared, pairs };
     }
   }
 }
 
-function loadTimes(): ComparisonTimes {
+function read(key: string): unknown {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) { return {}; }
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([, time]) => typeof time === 'number' && Number.isFinite(time)),
-    );
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
   } catch {
-    return {};
+    return null;
   }
+}
+
+function isTime(value: unknown): value is number {
+  return typeof value === 'number' && value >= 0 && Number.isFinite(new Date(value).getTime());
+}
+
+function isPair(value: unknown): value is PairStats {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const pair: PairStats = value as PairStats;
+  return (
+    typeof pair.first === 'string' &&
+    typeof pair.second === 'string' &&
+    pair.first < pair.second &&
+    isTime(pair.lastCompared) &&
+    [pair.firstWins, pair.secondWins, pair.ties].every(
+      (count) => Number.isSafeInteger(count) && count >= 0,
+    ) &&
+    totalAnswers(pair) > 0
+  );
 }

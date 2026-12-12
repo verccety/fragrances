@@ -54,14 +54,16 @@ export class FragranceDialogs {
         this.dialog
           .open<RefineResult, RefineData>(RefineDialog, {
             ...OPTIONS,
-            data: { ranking, lastCompared: this.comparisons.lastCompared() },
+            data: { ranking, comparisons: this.comparisons.snapshot() },
           })
           .closed.subscribe((result) => {
             if (!result) {
               return;
             }
-            this.store.reorder(result.order);
-            this.comparisons.record(result.compared);
+            if (result.order.some((id, index) => id !== ranking[index].id)) {
+              this.store.reorder(result.order);
+            }
+            this.comparisons.record(result.votes);
           });
         break;
       case 'suggest':

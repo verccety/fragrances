@@ -3,7 +3,14 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { DialogFrame } from '../dialog-frame/dialog-frame';
 import { Fragrance } from '../fragrance/fragrance.model';
 import {
-  ComparisonTimes,
+  Comparison,
+  ComparisonHistory,
+  PairStats,
+  isClose,
+  pairKey,
+} from '../fragrance/fragrance.comparisons';
+import { PairHistory } from './pair-history';
+import {
   RefineAnswer,
   RefinePair,
   RefineSession,
@@ -31,12 +38,12 @@ type CardPair = Record<'left' | 'right', Card>;
 
 export interface RefineData {
   ranking: readonly Fragrance[];
-  lastCompared: ComparisonTimes;
+  comparisons: ComparisonHistory;
 }
 
 export interface RefineResult {
-  order: string[];
-  compared: string[];
+  order: readonly string[];
+  votes: readonly Comparison[];
 }
 
 /**
@@ -45,22 +52,24 @@ export interface RefineResult {
  */
 @Component({
   selector: 'app-refine-dialog',
-  imports: [DialogFrame, ComparisonCard],
+  imports: [DialogFrame, ComparisonCard, PairHistory],
   templateUrl: './refine-dialog.html',
   styleUrl: './refine-dialog.scss',
 })
 export class RefineDialog {
   protected readonly dialog: DialogRef<RefineResult> = inject(DialogRef);
   private readonly data: RefineData = inject(DIALOG_DATA);
-  private readonly byId: Map<string, Fragrance> = new Map(
+  protected readonly byId: ReadonlyMap<string, Fragrance> = new Map(
     this.data.ranking.map((item) => [item.id, item]),
   );
   protected readonly session: WritableSignal<RefineSession> = signal(
     startRefine(
       this.data.ranking.map((item) => item.id),
-      this.data.lastCompared,
+      this.data.comparisons,
     ),
   );
+  protected readonly savedPairs: readonly PairStats[] = this.data.comparisons.pairs;
+  protected readonly showHistory: WritableSignal<boolean> = signal(false);
   protected readonly history: WritableSignal<RefineSession[]> = signal([]);
   protected readonly summaryRequested: WritableSignal<boolean> = signal(false);
 
@@ -76,6 +85,17 @@ export class RefineDialog {
     const lower: Card = { item: this.byId.get(pair.lower)!, answer: 'lower' };
     return pair.upperOnLeft ? { left: upper, right: lower } : { left: lower, right: upper };
   });
+  protected readonly pairLabel: Signal<string> = computed(() => {
+    const { current, pending, stats }: RefineSession = this.session();
+    if (!current) {
+      return '';
+    }
+    if (pending) {
+      return 'Follow-up';
+    }
+    const pair: PairStats | undefined = stats.pairs.get(pairKey(current.upper, current.lower));
+    return !pair ? 'New pair' : isClose(pair) ? 'Close match' : 'Revisit';
+  });
   protected readonly moves: Signal<Move[]> = computed(() =>
     refineMoves(this.session()).map((move) => ({
       ...move,
@@ -86,7 +106,7 @@ export class RefineDialog {
 
   protected answer(answer: RefineAnswer): void {
     this.history.update((history) => [...history, this.session()]);
-    this.session.set(answerRefine(this.session(), answer, this.data.lastCompared));
+    this.session.set(answerRefine(this.session(), answer));
   }
 
   protected back(): void {
@@ -100,13 +120,13 @@ export class RefineDialog {
   }
 
   protected finish(): void {
-    const { draft, compared } = this.session();
-    this.dialog.close({ order: [...draft], compared: [...compared] });
+    const { draft, votes }: RefineSession = this.session();
+    this.dialog.close({ order: draft, votes });
   }
 
   protected onArrow(side: 'left' | 'right'): void {
     const cards: CardPair | null = this.cards();
-    if (cards && !this.showSummary()) {
+    if (cards && !this.showSummary() && !this.showHistory()) {
       this.answer(cards[side].answer);
     }
   }

@@ -1,9 +1,23 @@
-import { Page, SAMPLE, render, savedItems, seed, setupApp } from '../app.testing';
+import { PairStats } from '../fragrance/fragrance.comparisons';
+import { Fragrance } from '../fragrance/fragrance.model';
+import {
+  Page,
+  SAMPLE,
+  STORAGE_KEY,
+  reload,
+  render,
+  savedItems,
+  seed,
+  setupApp,
+} from '../app.testing';
 
 beforeEach(setupApp);
 
 describe('refining the ranking', () => {
-  const LOG_KEY = 'fragrance-app.compared.v1';
+  const LOG_KEY: string = 'fragrance-app.compared.v1';
+  const PAIRS_KEY: string = 'fragrance-app.pairs.v1';
+  const withIds: Fragrance[] = SAMPLE.map((item, index) => ({ id: `id${index}`, ...item }));
+  const savedPairs = (): PairStats[] => JSON.parse(localStorage.getItem(PAIRS_KEY) ?? '[]');
   beforeEach(() => seed(SAMPLE));
 
   const open = (page: Page) => page.click('.btn--refine');
@@ -95,6 +109,156 @@ describe('refining the ranking', () => {
     expect(page.exists('.modal')).toBe(false);
     expect(page.names()).toEqual(SAMPLE.map((f) => f.name));
     expect(localStorage.getItem(LOG_KEY)).toBeNull();
+    expect(localStorage.getItem(PAIRS_KEY)).toBeNull();
+  });
+
+  it('preserves a custom ranking and extra items from the previous Refine version', async () => {
+    const collection: Fragrance[] = [
+      { ...withIds[0], id: 'added', name: 'My new fragrance', line: 'Collection' },
+      ...withIds.slice().reverse(),
+    ];
+    seed(collection);
+    localStorage.setItem(LOG_KEY, JSON.stringify({ id3: 100, id2: 100 }));
+    const previous: string | null = localStorage.getItem(STORAGE_KEY);
+    const page: Page = await render();
+
+    expect(page.names()).toEqual(collection.map((item) => item.name));
+    await open(page);
+    expect(text(page, '.refine__history')).toContain('Pair history · 0');
+    await page.click('.refine__same');
+    await page.click('.refine__done');
+    await page.click('.refine__apply');
+
+    expect(localStorage.getItem(STORAGE_KEY)).toEqual(previous);
+    expect(savedPairs()).toHaveLength(1);
+    expect(loggedIds()).toEqual(expect.arrayContaining(['id2', 'id3']));
+  });
+
+  it('counts wins by fragrance after a move and shows saved results after reload', async () => {
+    seed(withIds.slice(0, 2));
+    const page: Page = await render();
+    await open(page);
+    expect(text(page, '.refine__label')).toBe('New pair');
+    await choose(page, 'lower');
+    expect(savedPairs()).toEqual([]);
+    await page.click('.refine__apply');
+
+    await open(page);
+    await choose(page, 'upper');
+    expect(text(page, '.refine__apply')).toBe('Save answers');
+    await page.click('.refine__apply');
+    await open(page);
+    await page.click('.refine__same');
+    await page.click('.refine__apply');
+
+    expect(savedPairs()).toEqual([
+      {
+        first: 'id0',
+        second: 'id1',
+        firstWins: 0,
+        secondWins: 2,
+        ties: 1,
+        lastCompared: expect.any(Number),
+      },
+    ]);
+
+    const fresh: Page = await reload();
+    await open(fresh);
+    expect(fresh.exists('.pairs__score')).toBe(false);
+    await fresh.click('.refine__history');
+    expect(text(fresh, '.pairs__row > span:first-child')).toBe('Creed Aventus');
+    expect(text(fresh, '.pairs__score')).toBe('0 : 2');
+    expect(text(fresh, '.pairs__row > span:nth-child(3)')).toBe('Xerjoff Naxos');
+    expect(text(fresh, '.pairs__details')).toMatch(/1 tie · Last compared .+\d{4}/);
+  });
+
+  it('keeps only the final answer after Back and excludes skipped pairs', async () => {
+    const page: Page = await render();
+    await open(page);
+    await choose(page, 'lower');
+    await page.click('.refine__back');
+    await page.click('.refine__same');
+    await page.click('.refine__skip');
+    await page.click('.refine__done');
+    await page.click('.refine__history');
+    expect(page.exists('.pairs__empty')).toBe(true);
+    await page.click('.refine__history');
+    await page.click('.refine__apply');
+
+    expect(savedPairs()).toEqual([
+      expect.objectContaining({ firstWins: 0, secondWins: 0, ties: 1 }),
+    ]);
+    expect(loggedIds()).toHaveLength(2);
+    expect(page.names()).toEqual(SAMPLE.map((item) => item.name));
+  });
+
+  it('does not write anything for a round of skips', async () => {
+    seed(withIds.slice(0, 2));
+    const page: Page = await render();
+    await open(page);
+    await page.click('.refine__skip');
+    await page.click('.refine__apply');
+
+    expect(localStorage.getItem(LOG_KEY)).toBeNull();
+    expect(localStorage.getItem(PAIRS_KEY)).toBeNull();
+  });
+
+  it('searches by either current name without answering or changing the active pair', async () => {
+    seed(withIds);
+    const pair: PairStats = {
+      first: 'id0',
+      second: 'id1',
+      firstWins: 1,
+      secondWins: 1,
+      ties: 0,
+      lastCompared: 100,
+    };
+    localStorage.setItem(
+      PAIRS_KEY,
+      JSON.stringify([pair, { ...pair, first: 'id2', second: 'id3', lastCompared: 200 }]),
+    );
+    const page: Page = await render();
+    await open(page);
+    const current: string[] = cardNames(page);
+    await page.click('.refine__history');
+
+    expect(text(page, '.pairs__row')).toContain('Kilian Smoking Hot');
+    await page.type('.pairs__search', 'nAxOs');
+    expect(page.queryAll('.pairs__row')).toHaveLength(1);
+    expect(text(page, '.pairs__row')).toContain('Creed Aventus');
+    await page.press('.pairs__search', 'ArrowRight');
+    await page.type('.pairs__search', 'missing');
+    expect(page.exists('.pairs__empty')).toBe(true);
+    await page.click('.refine__history');
+
+    expect(cardNames(page)).toEqual(current);
+    expect(text(page, '.refine__progress')).toBe('Answered 0 · 0 changes');
+  });
+
+  it('ignores malformed results and removed fragrances, keeping valid results', async () => {
+    seed(withIds.slice(0, 2));
+    const pair: PairStats = {
+      first: 'id0',
+      second: 'id1',
+      firstWins: 1,
+      secondWins: 1,
+      ties: 0,
+      lastCompared: 100,
+    };
+    localStorage.setItem(
+      PAIRS_KEY,
+      JSON.stringify([null, pair, { ...pair, firstWins: -1 }, { ...pair, second: 'id2' }]),
+    );
+    const page: Page = await render();
+    await open(page);
+
+    expect(text(page, '.refine__history')).toContain('Pair history · 1');
+    expect(text(page, '.refine__label')).toBe('Close match');
+    await page.click('.refine__same');
+    await page.click('.refine__apply');
+    expect(savedPairs()).toEqual([
+      expect.objectContaining({ firstWins: 1, secondWins: 1, ties: 1 }),
+    ]);
   });
 
   it('takes answers back to the previous pair', async () => {
@@ -142,7 +306,8 @@ describe('refining the ranking', () => {
   });
 
   it('starts from the fragrance compared least recently', async () => {
-    seed(SAMPLE.map((f, i) => ({ ...f, id: `id${i}` })));
+    seed(withIds);
+    localStorage.setItem(PAIRS_KEY, '{broken');
     localStorage.setItem(LOG_KEY, JSON.stringify({ id0: 3, id1: 2, id2: 1 }));
     vi.spyOn(Math, 'random').mockReturnValue(0);
     const page: Page = await render();

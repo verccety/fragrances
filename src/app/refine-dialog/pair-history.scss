@@ -1,0 +1,59 @@
+@use "../../theme" as *;
+
+:host {
+  display: block;
+  font:
+    0.82rem "DM Sans",
+    sans-serif;
+  color: $text-dim;
+}
+
+.pairs {
+  &__search {
+    width: 100%;
+    padding: 10px 12px;
+    background: $bg-card;
+    border: 1px solid rgba($gold, 0.3);
+    border-radius: 6px;
+    color: $text;
+    font: inherit;
+  }
+
+  &__list {
+    max-height: 45vh;
+    overflow-y: auto;
+    margin-top: 12px;
+    list-style: none;
+    text-align: center;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 4px;
+    overflow-wrap: anywhere;
+
+    & + & {
+      border-top: 1px solid $gold-faint;
+    }
+  }
+
+  &__score {
+    font-variant-numeric: tabular-nums;
+    color: $gold;
+    white-space: nowrap;
+  }
+
+  &__details {
+    grid-column: 1 / -1;
+    color: $gold;
+    font-size: 0.72rem;
+  }
+
+  &__empty {
+    padding: 12px 0;
+    line-height: 1.5;
+  }
+}
