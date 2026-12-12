@@ -1,0 +1,5 @@
+<div class="stats">
+  <span class="stats__item">Total: {{ stats().total }}</span>
+  <span class="stats__item">✅ Enjoyed: {{ stats().personal.get('enjoy') ?? 0 }}</span>
+  <span class="stats__item">🚩 Disliked: {{ stats().personal.get('dislike') ?? 0 }}</span>
+</div>

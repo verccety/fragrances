@@ -10,7 +10,7 @@
     type="text"
     placeholder="Rename fragrance..."
     [value]="draft()"
-    (input)="draft.set($any($event.target).value)"
+    (input)="draft.set(renameInput.value)"
     (keydown.enter)="$event.preventDefault(); saveRename()"
   />
 } @else {

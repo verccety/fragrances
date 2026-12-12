@@ -1,9 +1,11 @@
-import { Component, computed, output, signal } from '@angular/core';
+import { Component, Signal, WritableSignal, computed, inject, signal } from '@angular/core';
+import { DialogRef } from '@angular/cdk/dialog';
+import { DialogFrame } from '../dialog-frame/dialog-frame';
 import { FragranceData, grandmaStatus, personalStatus } from '../fragrance/fragrance.model';
 import { parseList } from '../fragrance/fragrance.format';
-import { readBackup } from '../fragrance/fragrance.backup';
+import { BackupReadResult, readBackup } from '../fragrance/fragrance.backup';
 
-const PREVIEW_LIMIT = 5;
+const PREVIEW_LIMIT: number = 5;
 
 /**
  * Modal that reads a pasted text export or a JSON backup file
@@ -11,48 +13,65 @@ const PREVIEW_LIMIT = 5;
  */
 @Component({
   selector: 'app-import-dialog',
+  imports: [DialogFrame],
   templateUrl: './import-dialog.html',
   styleUrl: './import-dialog.scss',
 })
 export class ImportDialog {
-  public readonly confirmed = output<FragranceData[]>();
-  public readonly dismissed = output();
-
-  protected readonly text = signal('');
-  /** A successfully read backup file; typing in the text area discards it. */
-  protected readonly file = signal<{ name: string; items: FragranceData[] } | null>(null);
-  protected readonly fileError = signal<string | null>(null);
-
-  protected readonly parsed = computed(() => this.file()?.items ?? parseList(this.text()));
-  protected readonly preview = computed(() => this.parsed().slice(0, PREVIEW_LIMIT));
-  protected readonly hiddenCount = computed(() => this.parsed().length - this.preview().length);
-
-  protected readonly personalStatus = personalStatus;
-  protected readonly grandmaStatus = grandmaStatus;
+  protected readonly dialog: DialogRef<FragranceData[]> = inject(DialogRef);
+  private readId: number = 0;
+  protected readonly text: WritableSignal<string> = signal('');
+  protected readonly fileName: WritableSignal<string | null> = signal(null);
+  protected readonly fileError: WritableSignal<string | null> = signal(null);
+  protected readonly parsed: WritableSignal<FragranceData[]> = signal([]);
+  protected readonly preview: Signal<FragranceData[]> = computed(() =>
+    this.parsed().slice(0, PREVIEW_LIMIT),
+  );
+  protected readonly hiddenCount: Signal<number> = computed(
+    () => this.parsed().length - this.preview().length,
+  );
+  protected readonly personalStatus: typeof personalStatus = personalStatus;
+  protected readonly grandmaStatus: typeof grandmaStatus = grandmaStatus;
 
   protected onTextInput(text: string): void {
+    this.readId++;
     this.text.set(text);
-    this.file.set(null);
+    this.fileName.set(null);
     this.fileError.set(null);
+    this.parsed.set(parseList(text));
   }
 
   protected async onFileSelected(input: HTMLInputElement): Promise<void> {
-    const selected = input.files?.[0];
-    input.value = ''; // allow picking the same file again
-    if (!selected) { return; }
+    const file: File | undefined = input.files?.[0];
+    input.value = '';
+    if (!file) {
+      return;
+    }
 
-    const result = readBackup(await selected.text());
-    if (result.ok) {
-      this.text.set('');
-      this.file.set({ name: selected.name, items: result.items });
-      this.fileError.set(null);
-    } else {
-      this.file.set(null);
-      this.fileError.set(`${selected.name}: ${result.error}`);
+    this.onTextInput('');
+    const id: number = this.readId;
+    try {
+      const content: string = await file.text();
+      if (id !== this.readId) {
+        return;
+      }
+      const result: BackupReadResult = readBackup(content);
+      if (result.ok) {
+        this.fileName.set(file.name);
+        this.parsed.set(result.items);
+      } else {
+        this.fileError.set(`${file.name}: ${result.error}`);
+      }
+    } catch {
+      if (id === this.readId) {
+        this.fileError.set(`Could not read ${file.name}.`);
+      }
     }
   }
 
   protected confirm(): void {
-    if (this.parsed().length > 0) { this.confirmed.emit(this.parsed()); }
+    if (this.parsed().length) {
+      this.dialog.close(this.parsed());
+    }
   }
 }

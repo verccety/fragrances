@@ -1,0 +1,40 @@
+@use '../../theme' as *;
+
+:host {
+  display: block;
+}
+
+.controls {
+  padding: 16px 24px;
+  display: flex;
+  gap: 10px;
+  max-width: 760px;
+  margin: 0 auto;
+
+  &__input {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba($gold, 0.15);
+    border-radius: 6px;
+    padding: 10px 14px;
+    color: $text;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.82rem;
+    outline: none;
+    transition: border-color 0.2s;
+
+    &:focus {
+      border-color: rgba($gold, 0.4);
+    }
+
+    &::placeholder {
+      color: rgba($gold, 0.3);
+    }
+  }
+}
+
+@media (max-width: 600px) {
+  .controls {
+    flex-wrap: wrap;
+  }
+}

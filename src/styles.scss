@@ -113,18 +113,12 @@ body {
 
 // ── Modal dialogs ──────────────────────────────────────
 .modal-backdrop {
-  position: fixed;
-  inset: 0;
   background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  padding: 24px;
 }
 
 .modal {
+  display: block;
   background: linear-gradient(170deg, #1a1824 0%, #141220 100%);
   border: 1px solid rgba($gold, 0.2);
   border-radius: 10px;

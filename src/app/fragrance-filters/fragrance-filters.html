@@ -1,0 +1,84 @@
+<div class="search-area">
+  <input
+    #searchInput
+    class="search-area__input"
+    type="text"
+    placeholder="Search fragrances..."
+    [value]="filter().name"
+    (input)="search(searchInput.value)"
+  />
+</div>
+
+<!-- Status filters: any chip within a group, and every group -->
+<div class="filters">
+  <div class="filters__group" role="group" aria-label="Filter by personal rating">
+    <span class="filters__label">Personal</span>
+    @for (option of personalStatuses; track option.value) {
+      @let active = filter().statuses.includes(option.value);
+      <button
+        class="filters__chip filters__chip--personal"
+        [class.filters__chip--active]="active"
+        [attr.aria-pressed]="active"
+        (click)="toggleStatusFilter(option.value)"
+      >
+        {{ option.icon }} {{ option.label }}
+        <span class="filters__count">{{ stats().personal.get(option.value) ?? 0 }}</span>
+      </button>
+    }
+  </div>
+  <div class="filters__group" role="group" aria-label="Filter by grandma's verdict">
+    <span class="filters__label">Grandma</span>
+    @for (option of grandmaStatuses; track option.value) {
+      @let active = filter().grandmaStatuses.includes(option.value);
+      <button
+        class="filters__chip filters__chip--grandma"
+        [class.filters__chip--active]="active"
+        [attr.aria-pressed]="active"
+        (click)="toggleGrandmaFilter(option.value)"
+      >
+        {{ option.icon }} {{ option.label }}
+        <span class="filters__count">{{ stats().grandma.get(option.value) ?? 0 }}</span>
+      </button>
+    }
+  </div>
+  <div class="filters__group" role="group" aria-label="Lines">
+    <span class="filters__label">Lines</span>
+    <button
+      class="filters__chip filters__one-per-line"
+      [class.filters__chip--active]="onePerLine()"
+      [attr.aria-pressed]="onePerLine()"
+      (click)="onePerLine.set(!onePerLine())"
+      title="Show each line only through its best-ranked fragrance"
+    >
+      One per line
+    </button>
+    <button class="filters__action filters__suggest" (click)="suggestLines.emit()">
+      Suggest lines…
+    </button>
+  </div>
+  @if (hasStatusFilter()) {
+    <button class="filters__clear" (click)="clearStatusFilters()">Clear filters</button>
+  }
+</div>
+
+<!-- Legend -->
+<div class="legend">
+  <span>
+    Personal:
+    @for (option of personalStatuses; track option.value) {
+      @if (!$first) {
+        →
+      }
+      <strong>{{ option.icon }}</strong> {{ option.label }}
+    }
+  </span>
+  <span>
+    Grandma approved:
+    @for (option of grandmaStatuses; track option.value) {
+      @if (!$first) {
+        →
+      }
+      <strong>{{ option.icon }}</strong> {{ option.label }}
+    }
+  </span>
+</div>

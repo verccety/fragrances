@@ -1,6 +1,8 @@
-import { Component, computed, input, linkedSignal, output } from '@angular/core';
+import { Component, Signal, WritableSignal, computed, inject, signal } from '@angular/core';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { DialogFrame } from '../dialog-frame/dialog-frame';
 import { Fragrance } from '../fragrance/fragrance.model';
-import { lineKey, listLines, suggestLines } from '../fragrance/fragrance.lines';
+import { LineSuggestion, lineKey, listLines, suggestLines } from '../fragrance/fragrance.lines';
 
 interface Draft {
   name: string;
@@ -10,43 +12,42 @@ interface Draft {
 /** Shows groups that look like lines; checked members of each group get its (editable) name. */
 @Component({
   selector: 'app-suggest-lines-dialog',
+  imports: [DialogFrame],
   templateUrl: './suggest-lines-dialog.html',
   styleUrl: './suggest-lines-dialog.scss',
-  host: { '(document:keydown.escape)': 'dismissed.emit()' },
 })
 export class SuggestLinesDialog {
-  public readonly ranking = input.required<readonly Fragrance[]>();
-
-  /** Line name per fragrance id. */
-  public readonly applied = output<Map<string, string>>();
-  public readonly dismissed = output();
-
-  protected readonly suggestions = computed(() => suggestLines(this.ranking()));
-  protected readonly drafts = linkedSignal<Draft[]>(() =>
-    this.suggestions().map((s) => ({ name: s.name, excluded: new Set() })),
+  protected readonly dialog: DialogRef<ReadonlyMap<string, string>> = inject(DialogRef);
+  private readonly ranking: readonly Fragrance[] = inject(DIALOG_DATA);
+  protected readonly suggestions: LineSuggestion[] = suggestLines(this.ranking);
+  protected readonly drafts: WritableSignal<Draft[]> = signal(
+    this.suggestions.map((s) => ({ name: s.name, excluded: new Set<string>() })),
   );
-  private readonly existingLines = computed(
-    () => new Set(listLines(this.ranking()).map((line) => line.key)),
+  private readonly existingLines: Set<string> = new Set(
+    listLines(this.ranking).map((line) => line.key),
   );
 
-  /** What applying would do: only groups with a name and enough checked members count. */
-  protected readonly assignments = computed(() => {
-    const result = new Map<string, string>();
-    let groups = 0;
-    this.suggestions().forEach((suggestion, i) => {
-      const draft = this.drafts()[i];
-      const name = draft.name.trim();
-      const checked = suggestion.members.filter((m) => !draft.excluded.has(m.id));
-      const joinsExisting = this.existingLines().has(lineKey(name));
-      if (!name || checked.length < (joinsExisting ? 1 : 2)) { return; }
-      groups++;
-      checked.forEach((member) => result.set(member.id, name));
-    });
-    return { lines: result, groups };
-  });
+  protected readonly assignments: Signal<{ lines: Map<string, string>; groups: number }> = computed(
+    () => {
+      const result: Map<string, string> = new Map();
+      let groups: number = 0;
+      this.suggestions.forEach((suggestion, i) => {
+        const draft: Draft = this.drafts()[i];
+        const name: string = draft.name.trim();
+        const checked: Fragrance[] = suggestion.members.filter((m) => !draft.excluded.has(m.id));
+        const joinsExisting: boolean = this.existingLines.has(lineKey(name));
+        if (!name || checked.length < (joinsExisting ? 1 : 2)) {
+          return;
+        }
+        groups++;
+        checked.forEach((member) => result.set(member.id, name));
+      });
+      return { lines: result, groups };
+    },
+  );
 
   protected rankOf(item: Fragrance): number {
-    return this.ranking().indexOf(item) + 1;
+    return this.ranking.indexOf(item) + 1;
   }
 
   protected rename(index: number, name: string): void {
@@ -56,9 +57,13 @@ export class SuggestLinesDialog {
   protected toggleMember(index: number, id: string): void {
     this.drafts.update((drafts) =>
       drafts.map((d, i) => {
-        if (i !== index) { return d; }
-        const excluded = new Set(d.excluded);
-        if (!excluded.delete(id)) { excluded.add(id); }
+        if (i !== index) {
+          return d;
+        }
+        const excluded: Set<string> = new Set(d.excluded);
+        if (!excluded.delete(id)) {
+          excluded.add(id);
+        }
         return { ...d, excluded };
       }),
     );
@@ -66,6 +71,8 @@ export class SuggestLinesDialog {
 
   protected apply(): void {
     const { lines } = this.assignments();
-    if (lines.size > 0) { this.applied.emit(lines); }
+    if (lines.size > 0) {
+      this.dialog.close(lines);
+    }
   }
 }

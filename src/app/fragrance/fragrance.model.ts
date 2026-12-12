@@ -40,6 +40,11 @@ export interface Fragrance extends FragranceData {
   id: string;
 }
 
+export interface FragranceSelection {
+  fragrance: Fragrance;
+  ranking: readonly Fragrance[];
+}
+
 export function createFragrance(data: FragranceData, id: string = crypto.randomUUID()): Fragrance {
   return {
     id,

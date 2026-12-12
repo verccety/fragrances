@@ -1,0 +1,19 @@
+<div class="controls">
+  <input
+    #nameInput
+    class="controls__input"
+    type="text"
+    placeholder="Add new fragrance..."
+    (keydown.enter)="addItem(nameInput)"
+  />
+  <button class="btn btn--add" (click)="addItem(nameInput)">+ Add</button>
+  <button class="btn btn--import" (click)="openImport.emit()">↓ Import</button>
+  <button
+    class="btn btn--refine"
+    [disabled]="!canRefine()"
+    (click)="openRefine.emit()"
+    title="Compare pairs of ranked fragrances to fix the order"
+  >
+    ⇅ Refine
+  </button>
+</div>

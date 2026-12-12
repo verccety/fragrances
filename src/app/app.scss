@@ -30,164 +30,10 @@
   }
 }
 
-// ── Stats ──────────────────────────────────────────────
-.stats {
-  display: flex;
-  justify-content: center;
-  gap: 28px;
-  padding: 14px 24px;
-  font-family: 'DM Sans', sans-serif;
-  font-size: 0.7rem;
-  letter-spacing: 0.12em;
-  color: $gold-dim;
-  border-bottom: 1px solid $gold-ghost;
-  text-transform: uppercase;
-}
-
-// ── Controls ───────────────────────────────────────────
-.controls {
-  padding: 16px 24px;
-  display: flex;
-  gap: 10px;
-  max-width: 760px;
-  margin: 0 auto;
-
-  &__input {
-    flex: 1;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba($gold, 0.15);
-    border-radius: 6px;
-    padding: 10px 14px;
-    color: $text;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 0.82rem;
-    outline: none;
-    transition: border-color 0.2s;
-
-    &:focus {
-      border-color: rgba($gold, 0.4);
-    }
-
-    &::placeholder {
-      color: rgba($gold, 0.3);
-    }
-  }
-}
-
-// ── Search ─────────────────────────────────────────────
-.search-area {
-  padding: 0 24px 12px;
-  max-width: 760px;
-  margin: 0 auto;
-
-  &__input {
-    width: 100%;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba($gold, 0.1);
-    border-radius: 6px;
-    padding: 9px 14px;
-    color: $text;
-    font-family: 'DM Sans', sans-serif;
-    font-size: 0.78rem;
-    outline: none;
-    transition: border-color 0.2s;
-
-    &:focus {
-      border-color: rgba($gold, 0.35);
-    }
-
-    &::placeholder {
-      color: rgba($gold, 0.25);
-    }
-  }
-}
-
-// ── Filters ─────────────────────────────────────────────
-.filters {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 0 24px 10px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 18px;
-  font-family: 'DM Sans', sans-serif;
-
-  &__group {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-
-  &__label {
-    font-size: 0.6rem;
-    letter-spacing: 0.12em;
-    color: rgba($gold, 0.35);
-    text-transform: uppercase;
-  }
-
-  &__chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 5px 10px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba($gold, 0.12);
-    border-radius: 999px;
-    color: $text-dim;
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.68rem;
-    transition: all 0.15s;
-
-    &:hover {
-      border-color: rgba($gold, 0.3);
-    }
-
-    &--active {
-      background: rgba($gold, 0.16);
-      border-color: rgba($gold, 0.5);
-      color: $text;
-    }
-  }
-
-  &__count {
-    color: rgba($gold, 0.45);
-    font-size: 0.6rem;
-  }
-
-  &__action {
-    padding: 5px 10px;
-    background: none;
-    border: 1px dashed rgba($gold, 0.25);
-    border-radius: 999px;
-    color: rgba($gold, 0.75);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.68rem;
-    transition: all 0.15s;
-
-    &:hover {
-      border-color: rgba($gold, 0.5);
-      color: rgba($gold, 0.95);
-    }
-  }
-
-  &__clear {
-    background: none;
-    border: none;
-    color: rgba($gold, 0.6);
-    cursor: pointer;
-    font: inherit;
-    font-size: 0.66rem;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-
-    &:hover {
-      color: rgba($gold, 0.9);
-    }
-  }
+.storage-error {
+  padding: 12px 24px;
+  color: $danger;
+  text-align: center;
 }
 
 .list-empty {
@@ -196,19 +42,6 @@
   font-size: 1.05rem;
   color: rgba($gold, 0.45);
   text-align: center;
-}
-
-// ── Legend ──────────────────────────────────────────────
-.legend {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 6px 24px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-family: 'DM Sans', sans-serif;
-  font-size: 0.68rem;
-  color: rgba($gold, 0.35);
 }
 
 // ── List ───────────────────────────────────────────────
@@ -282,46 +115,6 @@
   transition: transform 250ms cubic-bezier(0, 0, 0.2, 1);
 }
 
-// ── Export ──────────────────────────────────────────────
-.export-section {
-  max-width: 760px;
-  margin: 0 auto;
-  // Bottom space as padding: with `html, body { height: 100% }` a trailing margin of
-  // overflowing content is dropped from the scroll area.
-  padding: 0 24px 50px;
-
-  &__title {
-    font-family: 'Cormorant Garamond', Georgia, serif;
-    font-weight: 400;
-    font-size: 1.1rem;
-    color: rgba($gold, 0.85);
-    letter-spacing: 0.08em;
-    margin: 0 0 12px;
-  }
-
-  &__textarea {
-    width: 100%;
-    min-height: 260px;
-    background: rgba(0, 0, 0, 0.3);
-    border: 1px solid $gold-faint;
-    border-radius: 6px;
-    padding: 16px;
-    color: rgba($text, 0.8);
-    font-family: 'DM Sans', monospace;
-    font-size: 0.75rem;
-    line-height: 1.7;
-    resize: vertical;
-    outline: none;
-  }
-
-  &__actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 10px;
-  }
-}
-
 // ── Responsive ─────────────────────────────────────────
 @media (max-width: 600px) {
   .header__title {
@@ -348,9 +141,5 @@
     &__actions {
       width: 144px;
     }
-  }
-
-  .controls {
-    flex-wrap: wrap;
   }
 }

@@ -1,0 +1,44 @@
+@use '../../theme' as *;
+
+:host {
+  display: block;
+}
+
+.export-section {
+  max-width: 760px;
+  margin: 0 auto;
+  // Bottom space as padding: with `html, body { height: 100% }` a trailing margin of
+  // overflowing content is dropped from the scroll area.
+  padding: 0 24px 50px;
+
+  &__title {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-weight: 400;
+    font-size: 1.1rem;
+    color: rgba($gold, 0.85);
+    letter-spacing: 0.08em;
+    margin: 0 0 12px;
+  }
+
+  &__textarea {
+    width: 100%;
+    min-height: 260px;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid $gold-faint;
+    border-radius: 6px;
+    padding: 16px;
+    color: rgba($text, 0.8);
+    font-family: 'DM Sans', monospace;
+    font-size: 0.75rem;
+    line-height: 1.7;
+    resize: vertical;
+    outline: none;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 10px;
+  }
+}

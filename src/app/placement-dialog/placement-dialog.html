@@ -1,79 +1,65 @@
-<div class="modal-backdrop" (click)="dismissed.emit()">
-  <div
-    class="modal placement"
-    role="dialog"
-    aria-labelledby="placement-title"
-    (click)="$event.stopPropagation()"
-  >
-    <div class="modal__header">
-      <h2 class="modal__title" id="placement-title">Find Its Place</h2>
-      <button class="modal__close" (click)="dismissed.emit()" aria-label="Close">✕</button>
+<app-dialog-frame (arrow)="onArrow($event)" heading="Find Its Place" class="placement">
+  @if (opponent(); as opponent) {
+    <p class="comparison__question">Which do you like more?</p>
+    <p class="comparison__progress">Question {{ questionNumber() }} of ~{{ typicalQuestions() }}</p>
+
+    <div class="comparison__cards">
+      <button
+        appComparisonCard
+        class="placement__card--placed"
+        [fragrance]="fragrance"
+        [caption]="'#' + currentRank + ' · placing'"
+        keyHint="←"
+        (click)="answer('better')"
+      ></button>
+
+      <span class="comparison__vs" aria-hidden="true">vs</span>
+
+      <button
+        appComparisonCard
+        class="placement__card--opponent"
+        [fragrance]="opponent.item"
+        [caption]="'#' + opponent.rank"
+        keyHint="→"
+        (click)="answer('worse')"
+      ></button>
     </div>
 
-    @if (opponent(); as opponent) {
-      <p class="comparison__question">Which do you like more?</p>
-      <p class="comparison__progress">
-        Question {{ questionNumber() }} of ~{{ typicalQuestions() }}
-      </p>
-
-      <div class="comparison__cards">
-        <button
-          appComparisonCard
-          class="placement__card--placed"
-          [fragrance]="fragrance()"
-          [caption]="'#' + currentRank() + ' · placing'"
-          keyHint="←"
-          (click)="answer('better')"
-        ></button>
-
-        <span class="comparison__vs" aria-hidden="true">vs</span>
-
-        <button
-          appComparisonCard
-          class="placement__card--opponent"
-          [fragrance]="opponent.item"
-          [caption]="'#' + opponent.rank"
-          keyHint="→"
-          (click)="answer('worse')"
-        ></button>
-      </div>
-
-      <div class="modal__actions placement__actions">
-        <button
-          class="btn btn--cancel placement__back"
-          [disabled]="history().length === 0"
-          (click)="back()"
-        >
-          ← Back
-        </button>
-        <button class="btn btn--cancel placement__same" (click)="answer('same')">Same</button>
-      </div>
-    } @else {
-      <div class="placement__result">
-        <span class="placement__result-name">{{ fragrance().name }}</span>
-        <span class="placement__result-move">
-          @if (newRank() === currentRank()) {
-            stays at #{{ currentRank() }}
-          } @else {
-            #{{ currentRank() }} → #{{ newRank() }}
-          }
-        </span>
-        @if (tierMove(); as tierMove) {
-          <span class="placement__result-tier">{{ tierMove }}</span>
+    <div class="modal__actions placement__actions">
+      <button
+        class="btn btn--cancel placement__back"
+        [disabled]="history().length === 0"
+        (click)="back()"
+      >
+        ← Back
+      </button>
+      <button class="btn btn--cancel placement__same" (click)="answer('same')">Same</button>
+    </div>
+  } @else {
+    <div class="placement__result">
+      <span class="placement__result-name">{{ fragrance.name }}</span>
+      <span class="placement__result-move">
+        @if (newRank() === currentRank) {
+          stays at #{{ currentRank }}
+        } @else {
+          #{{ currentRank }} → #{{ newRank() }}
         }
-      </div>
+      </span>
+      @if (tierMove(); as tierMove) {
+        <span class="placement__result-tier">{{ tierMove }}</span>
+      }
+    </div>
 
-      <div class="modal__actions">
-        <button
-          class="btn btn--cancel placement__back"
-          [disabled]="history().length === 0"
-          (click)="back()"
-        >
-          ← Back
-        </button>
-        <button class="btn btn--cancel" (click)="dismissed.emit()">Cancel</button>
-        <button class="btn btn--confirm placement__apply" (click)="apply()">Apply</button>
-      </div>
-    }
-  </div>
-</div>
+    <div class="modal__actions">
+      <button
+        class="btn btn--cancel placement__back"
+        [disabled]="history().length === 0"
+        (click)="back()"
+      >
+        ← Back
+      </button>
+      <button class="btn btn--cancel" (click)="dialog.close()">Cancel</button>
+      <button class="btn btn--confirm placement__apply" (click)="apply()">Apply</button>
+    </div>
+  }
+</app-dialog-frame>

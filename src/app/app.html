@@ -1,119 +1,27 @@
-<div class="app-shell" (document:keydown.escape)="cancelRename()">
-  <!-- Header -->
+<div class="app-shell" (document:keydown.escape)="editingId.set(null)">
   <header class="header">
     <h1 class="header__title">Fragrance Collection</h1>
     <p class="header__sub">Personal Ranking &amp; Catalogue</p>
   </header>
 
-  <!-- Stats bar -->
-  <div class="stats">
-    <span class="stats__item">Total: {{ store.stats().total }}</span>
-    <span class="stats__item">✅ Enjoyed: {{ store.stats().enjoy }}</span>
-    <span class="stats__item">🚩 Disliked: {{ store.stats().dislike }}</span>
-  </div>
+  <app-fragrance-stats [stats]="store.stats()" />
+  @if (store.storageError(); as message) {
+    <p class="storage-error" role="alert">{{ message }}</p>
+  }
 
-  <!-- Controls -->
-  <div class="controls">
-    <input
-      class="controls__input"
-      type="text"
-      placeholder="Add new fragrance..."
-      [value]="newName()"
-      (input)="newName.set($any($event.target).value)"
-      (keydown.enter)="addItem()"
-    />
-    <button class="btn btn--add" (click)="addItem()">+ Add</button>
-    <button class="btn btn--import" (click)="openImport()">↓ Import</button>
-    <button
-      class="btn btn--refine"
-      [disabled]="store.items().length < 2"
-      (click)="openRefine()"
-      title="Compare pairs of ranked fragrances to fix the order"
-    >
-      ⇅ Refine
-    </button>
-  </div>
+  <app-fragrance-controls
+    [canRefine]="store.items().length > 1"
+    (add)="store.add($event)"
+    (openImport)="openDialog({ kind: 'import' })"
+    (openRefine)="openDialog({ kind: 'refine' })"
+  />
+  <app-fragrance-filters
+    [stats]="store.stats()"
+    [(filter)]="filter"
+    [(onePerLine)]="onePerLine"
+    (suggestLines)="openDialog({ kind: 'suggest' })"
+  />
 
-  <!-- Search -->
-  <div class="search-area">
-    <input
-      class="search-area__input"
-      type="text"
-      placeholder="Search fragrances..."
-      [value]="searchQuery()"
-      (input)="searchQuery.set($any($event.target).value)"
-    />
-  </div>
-
-  <!-- Status filters: any chip within a group, and every group -->
-  <div class="filters">
-    <div class="filters__group" role="group" aria-label="Filter by personal rating">
-      <span class="filters__label">Personal</span>
-      @for (chip of personalChips(); track chip.option.value) {
-        <button
-          class="filters__chip filters__chip--personal"
-          [class.filters__chip--active]="chip.active"
-          [attr.aria-pressed]="chip.active"
-          (click)="toggleStatusFilter(chip.option.value)"
-        >
-          {{ chip.option.icon }} {{ chip.option.label }}
-          <span class="filters__count">{{ chip.count }}</span>
-        </button>
-      }
-    </div>
-    <div class="filters__group" role="group" aria-label="Filter by grandma's verdict">
-      <span class="filters__label">Grandma</span>
-      @for (chip of grandmaChips(); track chip.option.value) {
-        <button
-          class="filters__chip filters__chip--grandma"
-          [class.filters__chip--active]="chip.active"
-          [attr.aria-pressed]="chip.active"
-          (click)="toggleGrandmaFilter(chip.option.value)"
-        >
-          {{ chip.option.icon }} {{ chip.option.label }}
-          <span class="filters__count">{{ chip.count }}</span>
-        </button>
-      }
-    </div>
-    <div class="filters__group" role="group" aria-label="Lines">
-      <span class="filters__label">Lines</span>
-      <button
-        class="filters__chip filters__one-per-line"
-        [class.filters__chip--active]="onePerLine()"
-        [attr.aria-pressed]="onePerLine()"
-        (click)="onePerLine.set(!onePerLine())"
-        title="Show each line only through its best-ranked fragrance"
-      >
-        One per line
-      </button>
-      <button class="filters__action filters__suggest" (click)="openSuggestLines()">
-        Suggest lines…
-      </button>
-    </div>
-    @if (hasStatusFilter()) {
-      <button class="filters__clear" (click)="clearStatusFilters()">Clear filters</button>
-    }
-  </div>
-
-  <!-- Legend -->
-  <div class="legend">
-    <span>
-      Personal:
-      @for (option of personalStatuses; track option.value) {
-        @if (!$first) { → }
-        <strong>{{ option.icon }}</strong> {{ option.label }}
-      }
-    </span>
-    <span>
-      Grandma approved:
-      @for (option of grandmaStatuses; track option.value) {
-        @if (!$first) { → }
-        <strong>{{ option.icon }}</strong> {{ option.label }}
-      }
-    </span>
-  </div>
-
-  <!-- Ranked list: drag & drop is disabled while searching, filtering, one per line or renaming -->
   <div class="list-container">
     <div class="list-header">
       <span class="list-header__name">Fragrance</span>
@@ -145,11 +53,11 @@
           (moveUp)="store.moveBy(entry.item.id, -1)"
           (moveDown)="store.moveBy(entry.item.id, 1)"
           (remove)="store.remove(entry.item.id)"
-          (place)="startPlacement(entry.item.id)"
-          (editLine)="editLine(entry.item.id)"
-          (startRename)="startRename(entry.item.id)"
+          (place)="openDialog({ kind: 'placement', fragrance: entry.item })"
+          (editLine)="openDialog({ kind: 'line', fragrance: entry.item })"
+          (startRename)="editingId.set(entry.item.id)"
           (rename)="rename(entry.item.id, $event)"
-          (cancelRename)="cancelRename()"
+          (cancelRename)="editingId.set(null)"
         >
           <div class="frag-row__placeholder" *cdkDragPlaceholder></div>
         </app-fragrance-row>
@@ -160,60 +68,5 @@
     }
   </div>
 
-  <!-- Export section -->
-  <div class="export-section">
-    <h3 class="export-section__title">Formatted Export</h3>
-    <textarea class="export-section__textarea" readonly [value]="formatted()"></textarea>
-    <div class="export-section__actions">
-      <button class="btn btn--copy" [class.btn--copied]="copied()" (click)="copyToClipboard()">
-        {{ copied() ? 'Copied ✓' : 'Copy to Clipboard' }}
-      </button>
-      <button
-        class="btn btn--backup"
-        (click)="downloadBackup()"
-        title="Save the whole list as a JSON file you can restore via Import"
-      >
-        ↓ Download Backup
-      </button>
-    </div>
-  </div>
-
-  @if (showImport()) {
-    <app-import-dialog (confirmed)="importList($event)" (dismissed)="showImport.set(false)" />
-  }
-
-  @if (showRefine()) {
-    <app-refine-dialog
-      [ranking]="store.items()"
-      [lastCompared]="comparisons.lastCompared()"
-      (finished)="finishRefine($event)"
-      (dismissed)="showRefine.set(false)"
-    />
-  }
-
-  @if (showSuggestLines()) {
-    <app-suggest-lines-dialog
-      [ranking]="store.items()"
-      (applied)="applySuggestedLines($event)"
-      (dismissed)="showSuggestLines.set(false)"
-    />
-  }
-
-  @if (lineEditing(); as fragrance) {
-    <app-line-dialog
-      [fragrance]="fragrance"
-      [ranking]="store.items()"
-      (chosen)="setLine(fragrance.id, $event)"
-      (dismissed)="lineEditingId.set(null)"
-    />
-  }
-
-  @if (placing(); as fragrance) {
-    <app-placement-dialog
-      [fragrance]="fragrance"
-      [ranking]="store.items()"
-      (placed)="applyPlacement(fragrance.id, $event)"
-      (dismissed)="placingId.set(null)"
-    />
-  }
+  <app-fragrance-export [items]="store.items()" />
 </div>

@@ -1,5 +1,7 @@
-import { Component, computed, input, linkedSignal, output, signal } from '@angular/core';
-import { Fragrance } from '../fragrance/fragrance.model';
+import { Component, Signal, WritableSignal, computed, inject, signal } from '@angular/core';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { DialogFrame } from '../dialog-frame/dialog-frame';
+import { Fragrance, FragranceSelection } from '../fragrance/fragrance.model';
 import {
   PlacementAnswer,
   PlacementSearch,
@@ -16,54 +18,43 @@ import { ComparisonCard } from '../comparison-card/comparison-card';
  */
 @Component({
   selector: 'app-placement-dialog',
-  imports: [ComparisonCard],
+  imports: [DialogFrame, ComparisonCard],
   templateUrl: './placement-dialog.html',
   styleUrl: './placement-dialog.scss',
-  host: {
-    '(document:keydown.arrowleft)': 'onArrow($event, "better")',
-    '(document:keydown.arrowright)': 'onArrow($event, "worse")',
-    '(document:keydown.escape)': 'dismissed.emit()',
-  },
 })
 export class PlacementDialog {
-  /** The fragrance being placed. */
-  public readonly fragrance = input.required<Fragrance>();
-  /** The full ranking, including the placed fragrance. */
-  public readonly ranking = input.required<readonly Fragrance[]>();
-
-  /** Emits the new index in the full ranking (0 is the top). */
-  public readonly placed = output<number>();
-  public readonly dismissed = output();
-
-  private readonly others = computed(() =>
-    this.ranking().filter((item) => item.id !== this.fragrance().id),
+  protected readonly dialog: DialogRef<number> = inject(DialogRef);
+  private readonly data: FragranceSelection = inject(DIALOG_DATA);
+  protected readonly fragrance: Fragrance = this.data.fragrance;
+  private readonly ranking: readonly Fragrance[] = this.data.ranking;
+  private readonly others: Fragrance[] = this.ranking.filter(
+    (item) => item.id !== this.fragrance.id,
   );
-
-  protected readonly search = linkedSignal(() => startPlacement(this.others().length));
-  /** Earlier states, so answers can be taken back one by one. */
-  protected readonly history = signal<PlacementSearch[]>([]);
-
-  protected readonly currentRank = computed(
-    () => this.ranking().findIndex((item) => item.id === this.fragrance().id) + 1,
+  private readonly search: WritableSignal<PlacementSearch> = signal(
+    startPlacement(this.others.length),
   );
-  protected readonly newRank = computed(() => {
-    const result = this.search().result;
+  protected readonly history: WritableSignal<PlacementSearch[]> = signal([]);
+  protected readonly currentRank: number = this.ranking.indexOf(this.fragrance) + 1;
+  protected readonly newRank: Signal<number | null> = computed(() => {
+    const result: number | null = this.search().result;
     return result === null ? null : result + 1;
   });
-  protected readonly tierMove = computed(() => {
-    const newRank = this.newRank();
-    return newRank === null ? null : tierChange(this.currentRank(), newRank);
+  protected readonly tierMove: Signal<string | null> = computed(() => {
+    const newRank: number | null = this.newRank();
+    return newRank === null ? null : tierChange(this.currentRank, newRank);
   });
-  protected readonly opponent = computed(() => {
-    const index = this.search().opponent;
-    if (index === null) { return null; }
-    const item = this.others()[index];
-    return { item, rank: this.ranking().indexOf(item) + 1 };
+  protected readonly opponent: Signal<{ item: Fragrance; rank: number } | null> = computed(() => {
+    const index: number | null = this.search().opponent;
+    if (index === null) {
+      return null;
+    }
+    const item: Fragrance = this.others[index];
+    return { item, rank: this.ranking.indexOf(item) + 1 };
   });
-  protected readonly questionNumber = computed(() => this.history().length + 1);
+  protected readonly questionNumber: Signal<number> = computed(() => this.history().length + 1);
   /** Shown as "of ~N"; never below the current question, as searches can run a little long. */
-  protected readonly typicalQuestions = computed(() =>
-    Math.max(typicalPlacementQuestions(this.others().length), this.questionNumber()),
+  protected readonly typicalQuestions: Signal<number> = computed(() =>
+    Math.max(typicalPlacementQuestions(this.others.length), this.questionNumber()),
   );
 
   protected answer(answer: PlacementAnswer): void {
@@ -72,20 +63,24 @@ export class PlacementDialog {
   }
 
   protected back(): void {
-    const history = this.history();
-    if (history.length === 0) { return; }
+    const history: PlacementSearch[] = this.history();
+    if (history.length === 0) {
+      return;
+    }
     this.search.set(history[history.length - 1]);
     this.history.set(history.slice(0, -1));
   }
 
   protected apply(): void {
-    const result = this.search().result;
-    if (result !== null) { this.placed.emit(result); }
+    const result: number | null = this.search().result;
+    if (result !== null) {
+      this.dialog.close(result);
+    }
   }
 
-  protected onArrow(event: Event, answer: PlacementAnswer): void {
-    if (!this.opponent()) { return; }
-    event.preventDefault();
-    this.answer(answer);
+  protected onArrow(side: 'left' | 'right'): void {
+    if (this.opponent()) {
+      this.answer(side === 'left' ? 'better' : 'worse');
+    }
   }
 }
