@@ -1,4 +1,4 @@
-import { PairStats } from './fragrance.comparisons';
+import { PairStats, recordPairs } from './fragrance.comparisons';
 import {
   FAR_DISTANCE,
   NEAR_DISTANCE,
@@ -10,22 +10,13 @@ import {
   startRefine,
 } from './fragrance.refine';
 import { Random } from './random';
+import { seeded } from './random.testing';
 
 const ids = (count: number) => Array.from({ length: count }, (_, i) => `f${i + 1}`);
 const always =
   (value: number): Random =>
   () =>
     value;
-
-/** Small deterministic PRNG so property tests are repeatable. */
-function seeded(seed: number): Random {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function stats(
   first: string,
@@ -253,6 +244,28 @@ describe('refine ranking', () => {
       }
     });
 
+    it('waits for the updated model to favour a near reversal after a split result', () => {
+      let pairs: PairStats[] = [stats('f2', 'f4', 2, 2)];
+      const first: RefineSession = answerRefine(
+        asking(startRefine(order, { pairs }), 'f2', 'f4'),
+        'lower',
+      );
+      expect(first.draft).toEqual(order);
+      expect(first.votes).toHaveLength(1);
+      pairs = recordPairs(pairs, first.votes, 2);
+      const next: RefineSession = answerRefine(
+        asking(startRefine(order, { pairs }), 'f2', 'f4'),
+        'lower',
+      );
+      expect(next.draft).toEqual(order);
+      const clear: PairStats[] = [stats('f2', 'f4', 2, 6)];
+      const final: RefineSession = answerRefine(
+        asking(startRefine(order, { pairs: clear }), 'f2', 'f4'),
+        'lower',
+      );
+      expect(refineMoves(final)).toEqual([{ id: 'f4', from: 4, to: 2 }]);
+    });
+
     it('moves the winner of a near upset right above the loser', () => {
       const session = answerRefine(asking(start(), 'f2', 'f4'), 'lower', always(0.5));
 
@@ -292,17 +305,44 @@ describe('refine ranking', () => {
       expect(refineMoves(session)).toEqual([{ id: 'f16', from: 16, to: order.indexOf(top) + 1 }]);
     });
 
-    it.each<RefineAnswer>(['upper', 'same', 'skip'])(
-      'treats a far upset as a fluke when the second answer is "%s"',
-      (answer) => {
-        const upset = answerRefine(asking(start(), 'f3', 'f16'), 'lower', always(0.5));
+    it('checks the higher item when the winner cannot confirm a jump', () => {
+      const first: RefineSession = answerRefine(asking(start(), 'f3', 'f16'), 'lower');
+      const second: RefineSession = answerRefine(first, 'upper');
+      expect(second.pending).toMatchObject({ kind: 'confirm', target: 'f3', anchor: 'f16' });
+      expect(second.draft).toEqual(order);
+      expect(answerRefine(second, 'upper').draft).toEqual(order);
 
-        const session = answerRefine(upset, answer, always(0.5));
+      const down: RefineSession = answerRefine(second, 'lower');
+      expect(refineMoves(down)).toEqual([{ id: 'f3', from: 3, to: 16 }]);
+      expect(down.draft.slice(13, 17)).toEqual(['f15', 'f16', 'f3', 'f17']);
+    });
 
-        expect(session.draft).toEqual(order);
-        expect(session.pending).toBeNull();
-      },
-    );
+    it('replaces a skipped confirmation and uses a draw to narrow the search', () => {
+      const upset: RefineSession = answerRefine(asking(start(), 'f3', 'f16'), 'lower');
+      const skipped: RefineSession = answerRefine(upset, 'skip');
+      expect(skipped.pending?.target).toBe('f16');
+      expect(skipped.pending?.opponent).not.toBe(upset.pending?.opponent);
+      expect(skipped.votes).toBe(upset.votes);
+      expect(skipped.draft).toEqual(order);
+
+      const tied: RefineSession = answerRefine(upset, 'same');
+      expect(tied.draft).toEqual(order);
+      expect(tied.votes[1].winner).toBeNull();
+      expect(tied.pending).toMatchObject({ kind: 'position', target: 'f16' });
+    });
+
+    it('checks a large displacement even when the other item is less certain', () => {
+      const rest: string[] = ids(79);
+      const order: string[] = [...rest, 'target'];
+      const pairs: PairStats[] = rest.slice(9, 14).map((id) => stats(id, 'target', 0, 1));
+      const session: RefineSession = startRefine(order, { pairs }, seeded(1), null);
+      expect(session.ratings.get('target')!.deviation).toBeLessThan(
+        session.ratings.get('f40')!.deviation,
+      );
+      const next: RefineSession = answerRefine(asking(session, 'f40', 'target'), 'lower');
+      expect(next.draft).toEqual(order);
+      expect(next.pending).toMatchObject({ kind: 'position', target: 'target' });
+    });
   });
 
   describe('locating a misplaced fragrance', () => {
@@ -358,20 +398,63 @@ describe('refine ranking', () => {
       expect(session.draft).toEqual(order);
     });
 
-    it.each<RefineAnswer>(['skip', 'same'])(
-      'can end a follow-up with "%s" without moving',
-      (answer) => {
-        const original: string[] = at(130);
-        const session: RefineSession = startRefine(original, { pairs });
-        const followUp: RefineSession = answerRefine(session, 'lower');
-        const result: RefineSession = answerRefine(followUp, answer);
+    it('continues a lookup with a new opponent after a skip or a draw', () => {
+      const original: string[] = at(130);
+      const first: RefineSession = answerRefine(
+        startRefine(original, { pairs }, seeded(10)),
+        'lower',
+      );
+      const skipped: RefineSession = answerRefine(first, 'skip');
+      const tied: RefineSession = answerRefine(first, 'same');
 
-        expect(followUp.pending?.target).toBe('target');
-        expect(result.pending).toBeNull();
+      for (const result of [skipped, tied]) {
+        expect(result.pending).toMatchObject({ kind: 'position', target: 'target' });
+        expect(result.pending?.opponent).not.toBe(first.pending?.opponent);
         expect(result.draft).toEqual(original);
-        expect(result.votes).toHaveLength(answer === 'skip' ? 1 : 2);
-      },
-    );
+      }
+      expect(skipped.votes).toBe(first.votes);
+      expect(skipped.ratings).toBe(first.ratings);
+      expect(tied.votes[1].winner).toBeNull();
+      expect(tied.ratings.get('target')!.answers).toBe(2);
+      expect(answerRefine(tied, 'lower').pending?.opponent).not.toBe(
+        answerRefine(skipped, 'lower').pending?.opponent,
+      );
+    });
+
+    it.each([
+      [130, 8],
+      [8, 130],
+    ])('resumes #%i to #%i from saved v1 results after every answer', (from, to) => {
+      const random: Random = seeded(10);
+      const original: string[] = at(from);
+      const ideal: string[] = at(to);
+      const played: Set<string> = new Set();
+      let saved: PairStats[] = pairs;
+      let session: RefineSession = startRefine(original, { pairs: saved }, random);
+      for (let step: number = 0; step < 10; step++) {
+        const { upper, lower }: RefinePair = session.current!;
+        expect([upper, lower]).toContain('target');
+        const other: string = upper === 'target' ? lower : upper;
+        expect(played.has(other)).toBe(false);
+        played.add(other);
+        const result: RefineSession = answerRefine(
+          session,
+          ideal.indexOf(upper) < ideal.indexOf(lower) ? 'upper' : 'lower',
+          random,
+        );
+        if (result.moved.length) {
+          expect(result.draft).toEqual(ideal);
+          return;
+        }
+        saved = recordPairs(saved, result.votes, step + 2);
+        session = startRefine(original, { pairs: saved }, random);
+        expect(session.draft).toEqual(original);
+        expect(session.pending?.target).toBe('target');
+        expect(session.votes).toEqual([]);
+        expect(session.ratings.get('target')!.answers).toBe(step + 1);
+      }
+      throw new Error('The saved search did not converge');
+    });
 
     it('uses earlier answers to revisit a misplaced item without reordering on load', () => {
       const saved: PairStats[] = [65, 36, 20, 11, 6, 9, 7].map((rank) =>

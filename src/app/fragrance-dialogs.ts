@@ -30,6 +30,7 @@ export class FragranceDialogs {
   private readonly dialog: Dialog = inject(Dialog);
   private readonly store: FragranceStore = inject(FragranceStore);
   private readonly comparisons: ComparisonLog = inject(ComparisonLog);
+  private lastRefine: Pick<RefineResult, 'order' | 'followUp'> | null = null;
 
   public open(request: DialogRequest): void {
     if (this.dialog.openDialogs.length) {
@@ -54,7 +55,15 @@ export class FragranceDialogs {
         this.dialog
           .open<RefineResult, RefineData>(RefineDialog, {
             ...OPTIONS,
-            data: { ranking, comparisons: this.comparisons.snapshot() },
+            data: {
+              ranking,
+              comparisons: this.comparisons.snapshot(),
+              followUp:
+                this.lastRefine?.order.length === ranking.length &&
+                this.lastRefine.order.every((id, index) => id === ranking[index].id)
+                  ? this.lastRefine.followUp
+                  : undefined,
+            },
           })
           .closed.subscribe((result) => {
             if (!result) {
@@ -64,6 +73,9 @@ export class FragranceDialogs {
               this.store.reorder(result.order);
             }
             this.comparisons.record(result.votes);
+            if (result.votes.length) {
+              this.lastRefine = { order: result.order, followUp: result.followUp };
+            }
           });
         break;
       case 'suggest':

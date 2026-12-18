@@ -40,6 +40,52 @@ describe('refining the ranking', () => {
     return [upper, lower];
   }
 
+  it('continues a saved follow-up without counting past votes again or reordering on open', async () => {
+    const items: Fragrance[] = Array.from({ length: 40 }, (_, i) => ({
+      ...withIds[0],
+      id: String(i).padStart(2, '0'),
+      name: `Item ${i}`,
+    }));
+    const pairs: PairStats[] = items.slice(1, -1).map((item, i) => ({
+      first: items[i].id,
+      second: item.id,
+      firstWins: 5,
+      secondWins: 0,
+      ties: 0,
+      lastCompared: 1,
+    }));
+    seed(items);
+    localStorage.setItem(PAIRS_KEY, JSON.stringify(pairs));
+    const page: Page = await render();
+    await open(page);
+    await choose(page, 'lower');
+    const next: string[] = cardNames(page).sort();
+    expect(text(page, '.refine__label')).toBe('Follow-up');
+    await page.click('.refine__done');
+    expect(text(page, '.refine__apply')).toBe('Save answers');
+    await page.click('.refine__apply');
+    expect(savedPairs()).toHaveLength(pairs.length + 1);
+
+    await open(page);
+    expect(cardNames(page).sort()).toEqual(next);
+    expect(text(page, '.refine__progress')).toBe('Answered 0 · 0 changes');
+    await page.click('.refine__skip');
+    expect(cardNames(page).sort()).not.toEqual(next);
+    await page.click('.refine__back');
+    expect(cardNames(page).sort()).toEqual(next);
+    await page.press(document, 'Escape');
+
+    const fresh: Page = await reload();
+    await open(fresh);
+    expect(cardNames(fresh).sort()).toEqual(next);
+    expect(text(fresh, '.refine__label')).toBe('Follow-up');
+    await fresh.click('.refine__same');
+    await fresh.click('.refine__done');
+    await fresh.click('.refine__apply');
+    expect(savedPairs()).toHaveLength(pairs.length + 2);
+    expect(localStorage.getItem(STORAGE_KEY)).toEqual(JSON.stringify(items));
+  });
+
   it('ignores a repeated arrow key', async () => {
     const page: Page = await render();
     await open(page);

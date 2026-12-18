@@ -47,6 +47,11 @@ function outcome(difference: number): Outcome {
   };
 }
 
+// Условная вероятность победы, если сравнение закончилось без ничьей.
+export function winProbability(winner: Rating, loser: Rating): number {
+  return 1 / (1 + Math.exp(loser.score - winner.score));
+}
+
 // Приближение прироста информации по кривизне логарифма правдоподобия.
 export function informationGain(a: Rating, b: Rating): number {
   const variance: number = a.deviation ** 2 + b.deviation ** 2;

@@ -39,11 +39,13 @@ type CardPair = Record<'left' | 'right', Card>;
 export interface RefineData {
   ranking: readonly Fragrance[];
   comparisons: ComparisonHistory;
+  followUp?: RefineSession['pending'];
 }
 
 export interface RefineResult {
   order: readonly string[];
   votes: readonly Comparison[];
+  followUp: RefineSession['pending'];
 }
 
 /**
@@ -66,6 +68,8 @@ export class RefineDialog {
     startRefine(
       this.data.ranking.map((item) => item.id),
       this.data.comparisons,
+      Math.random,
+      this.data.followUp,
     ),
   );
   protected readonly savedPairs: readonly PairStats[] = this.data.comparisons.pairs;
@@ -120,8 +124,8 @@ export class RefineDialog {
   }
 
   protected finish(): void {
-    const { draft, votes }: RefineSession = this.session();
-    this.dialog.close({ order: draft, votes });
+    const { draft, votes, pending }: RefineSession = this.session();
+    this.dialog.close({ order: draft, votes, followUp: pending });
   }
 
   protected onArrow(side: 'left' | 'right'): void {

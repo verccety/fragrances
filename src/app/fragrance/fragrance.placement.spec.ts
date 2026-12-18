@@ -6,18 +6,12 @@ import {
   typicalPlacementQuestions,
 } from './fragrance.placement';
 import { Random } from './random';
+import { seeded } from './random.testing';
 
-const always = (value: number): Random => () => value;
-
-/** Small deterministic PRNG so property tests are repeatable. */
-function seeded(seed: number): Random {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const always =
+  (value: number): Random =>
+  () =>
+    value;
 
 /** Answers every question as if the fragrance truly belongs at `target`, returning the outcome. */
 function placeAt(
@@ -85,7 +79,9 @@ describe('fragrance placement', () => {
         // Each answer rules out at least a third of the range.
         expect(questions).toBeLessThanOrEqual(Math.ceil(Math.log(count + 1) / Math.log(1.5)));
         searches++;
-        if (questions > typicalPlacementQuestions(count)) { longer++; }
+        if (questions > typicalPlacementQuestions(count)) {
+          longer++;
+        }
       }
     }
 
