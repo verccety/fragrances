@@ -3,6 +3,7 @@ import {
   FAR_DISTANCE,
   NEAR_DISTANCE,
   RefineAnswer,
+  RefinePair,
   RefineSession,
   answerRefine,
   refineMoves,
@@ -33,7 +34,16 @@ function stats(
   secondWins: number,
   lastCompared: number = 1,
 ): PairStats {
-  return { first, second, firstWins, secondWins, ties: 0, lastCompared };
+  return first < second
+    ? { first, second, firstWins, secondWins, ties: 0, lastCompared }
+    : {
+        first: second,
+        second: first,
+        firstWins: secondWins,
+        secondWins: firstWins,
+        ties: 0,
+        lastCompared,
+      };
 }
 
 function asking(session: RefineSession, upper: string, lower: string): RefineSession {
@@ -78,7 +88,7 @@ describe('refine ranking', () => {
       expect(session.current?.upper).not.toBe(first);
     });
 
-    it('favours a rarely compared fragrance even after a recent comparison', () => {
+    it('checks a rarely compared fragrance against a closer unseen opponent', () => {
       const pairs: PairStats[] = [
         stats('f1', 'f2', 6, 0),
         stats('f2', 'f3', 5, 0),
@@ -90,7 +100,26 @@ describe('refine ranking', () => {
         always(0.6),
       );
 
-      expect(session.current).toMatchObject({ upper: 'f1', lower: 'f4' });
+      expect(session.current).toMatchObject({ upper: 'f2', lower: 'f4' });
+    });
+
+    it('changes the next matchup when the same comparison counts imply different preferences', () => {
+      const known: PairStats = stats('f1', 'f2', 6, 0);
+      const order: string[] = ids(4);
+      const first: RefineSession = startRefine(
+        order,
+        { pairs: [known, stats('f3', 'f4', 6, 0)] },
+        always(0.5),
+      );
+      const second: RefineSession = startRefine(
+        order,
+        { pairs: [known, stats('f3', 'f4', 0, 6)] },
+        always(0.5),
+      );
+
+      expect(first.current).toMatchObject({ upper: 'f1', lower: 'f3' });
+      expect(second.current).toMatchObject({ upper: 'f1', lower: 'f4' });
+      expect(second.draft).toEqual(order);
     });
 
     it('prefers an unseen opponent over a pair with a clear winner', () => {
@@ -110,8 +139,8 @@ describe('refine ranking', () => {
       expect(answerRefine(session, 'skip', always(0)).current).not.toEqual(session.current);
     });
 
-    it('reviews the oldest close pair first, including ties, within the distance limit', () => {
-      const tied: PairStats = { ...stats('f2', 'f3', 0, 0, 2), ties: 1 };
+    it('reviews the more informative close pair first, including ties, within the distance limit', () => {
+      const tied: PairStats = { ...stats('f2', 'f3', 0, 0, 4), ties: 1 };
       const pairs: PairStats[] = [stats('f1', 'f40', 1, 1, 1), stats('f4', 'f5', 2, 1, 3), tied];
       const session: RefineSession = startRefine(ids(40), { pairs }, always(0));
 
@@ -135,7 +164,7 @@ describe('refine ranking', () => {
       });
     });
 
-    it('mostly compares neighbours and never fragrances too far apart', () => {
+    it('starts without history mostly with neighbours and within the distance limit', () => {
       const order = ids(100);
       const random = seeded(1);
       let near = 0;
@@ -195,6 +224,35 @@ describe('refine ranking', () => {
       expect(session.asked).toHaveLength(1);
     });
 
+    it('updates the ratings once per vote and leaves the previous session intact', () => {
+      const pairs: PairStats[] = [stats('f2', 'f4', 3, 0)];
+      const first: RefineSession = asking(startRefine(order, { pairs }), 'f2', 'f4');
+      const second: RefineSession = answerRefine(first, 'same');
+      const third: RefineSession = answerRefine(asking(second, 'f2', 'f5'), 'upper');
+      const skipped: RefineSession = answerRefine(third, 'skip');
+
+      expect(first.ratings.get('f2')!.answers).toBe(3);
+      expect(second.ratings.get('f2')!.answers).toBe(4);
+      expect(third.ratings.get('f2')!.answers).toBe(5);
+      expect(skipped.ratings).toBe(third.ratings);
+      expect(skipped.stats).toBe(first.stats);
+      expect(pairs).toEqual([stats('f2', 'f4', 3, 0)]);
+    });
+
+    it('requires confirmation when one answer contradicts strong direct or indirect evidence', () => {
+      for (const pairs of [
+        [stats('f2', 'f4', 8, 0)],
+        [stats('f2', 'f3', 8, 0), stats('f3', 'f4', 8, 0)],
+      ]) {
+        const session: RefineSession = asking(startRefine(order, { pairs }), 'f2', 'f4');
+        const upset: RefineSession = answerRefine(session, 'lower');
+        expect(upset.draft).toEqual(order);
+        expect(upset.pending?.target).toBe('f4');
+        expect(answerRefine(upset, 'upper').draft).toEqual(order);
+        expect(answerRefine(upset, 'lower').draft[1]).toBe('f4');
+      }
+    });
+
     it('moves the winner of a near upset right above the loser', () => {
       const session = answerRefine(asking(start(), 'f2', 'f4'), 'lower', always(0.5));
 
@@ -247,6 +305,91 @@ describe('refine ranking', () => {
     );
   });
 
+  describe('locating a misplaced fragrance', () => {
+    const rest: string[] = ids(129);
+    const pairs: PairStats[] = rest.slice(1).map((id, i) => stats(rest[i], id, 5, 0));
+    function at(rank: number): string[] {
+      return [...rest.slice(0, rank - 1), 'target', ...rest.slice(rank - 1)];
+    }
+
+    it.each([
+      [130, 8],
+      [8, 130],
+    ])('moves from #%i to #%i without disturbing other items', (from, to) => {
+      const random: Random = seeded(1);
+      const ideal: string[] = at(to);
+      const original: string[] = at(from);
+      let session: RefineSession = startRefine(original, { pairs }, random);
+      expect(session.draft).toEqual(original);
+
+      for (let step: number = 0; step < 10 && !session.moved.length; step++) {
+        const { upper, lower }: RefinePair = session.current!;
+        expect([upper, lower]).toContain('target');
+        session = answerRefine(
+          session,
+          ideal.indexOf(upper) < ideal.indexOf(lower) ? 'upper' : 'lower',
+          random,
+        );
+        if (session.pending) {
+          expect(session.draft).toEqual(original);
+        }
+      }
+
+      expect(session.draft).toEqual(ideal);
+      expect(refineMoves(session)).toEqual([{ id: 'target', from, to }]);
+      expect(new Set(session.asked).size).toBe(session.votes.length);
+      expect(original).toEqual(at(from));
+    });
+
+    it('keeps a single inconsistent answer from moving the last item', () => {
+      const random: Random = seeded(1);
+      const order: string[] = at(130);
+      let session: RefineSession = answerRefine(
+        startRefine(order, { pairs }, random),
+        'lower',
+        random,
+      );
+      expect(session.pending?.target).toBe('target');
+      for (let i: number = 0; i < 10 && session.pending; i++) {
+        session = answerRefine(session, 'upper', random);
+      }
+
+      expect(session.pending).toBeNull();
+      expect(session.draft).toEqual(order);
+    });
+
+    it.each<RefineAnswer>(['skip', 'same'])(
+      'can end a follow-up with "%s" without moving',
+      (answer) => {
+        const original: string[] = at(130);
+        const session: RefineSession = startRefine(original, { pairs });
+        const followUp: RefineSession = answerRefine(session, 'lower');
+        const result: RefineSession = answerRefine(followUp, answer);
+
+        expect(followUp.pending?.target).toBe('target');
+        expect(result.pending).toBeNull();
+        expect(result.draft).toEqual(original);
+        expect(result.votes).toHaveLength(answer === 'skip' ? 1 : 2);
+      },
+    );
+
+    it('uses earlier answers to revisit a misplaced item without reordering on load', () => {
+      const saved: PairStats[] = [65, 36, 20, 11, 6, 9, 7].map((rank) =>
+        stats(rest[rank - 1], 'target', Number(rank < 8), Number(rank >= 8)),
+      );
+      const original: string[] = at(130);
+      const session: RefineSession = startRefine(
+        original,
+        { pairs: [...pairs, ...saved] },
+        seeded(2),
+      );
+      expect(session.current?.lower).toBe('target');
+      expect(session.draft).toEqual(original);
+      expect(session.votes).toEqual([]);
+      expect(refineMoves(session)).toEqual([]);
+    });
+  });
+
   it('keeps every fragrance exactly once through a long random session', () => {
     const order = ids(50);
     const random = seeded(3);
@@ -258,6 +401,7 @@ describe('refine ranking', () => {
     }
 
     expect([...session.draft].sort()).toEqual([...order].sort());
-    expect(session.promoted.every((id) => order.includes(id))).toBe(true);
+    expect(new Set(session.asked).size).toBe(session.asked.length);
+    expect(session.moved.every((id) => order.includes(id))).toBe(true);
   });
 });
