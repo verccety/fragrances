@@ -4,10 +4,12 @@ import {
   Signal,
   WritableSignal,
   computed,
+  inject,
   input,
   signal,
 } from '@angular/core';
-import { FragranceData } from '../fragrance/fragrance.model';
+import { Fragrance } from '../fragrance/fragrance.model';
+import { ComparisonLog } from '../fragrance/fragrance.comparison-log';
 import { formatList } from '../fragrance/fragrance.format';
 import { backupFileName, createBackup } from '../fragrance/fragrance.backup';
 
@@ -17,8 +19,8 @@ import { backupFileName, createBackup } from '../fragrance/fragrance.backup';
   styleUrl: './fragrance-export.scss',
 })
 export class FragranceExport {
-  public readonly items: InputSignal<readonly FragranceData[]> =
-    input.required<readonly FragranceData[]>();
+  private readonly comparisons: ComparisonLog = inject(ComparisonLog);
+  public readonly items: InputSignal<readonly Fragrance[]> = input.required<readonly Fragrance[]>();
 
   protected readonly formatted: Signal<string> = computed(() => formatList(this.items()));
   protected readonly copied: WritableSignal<boolean> = signal(false);
@@ -40,7 +42,9 @@ export class FragranceExport {
 
   protected downloadBackup(): void {
     const now: Date = new Date();
-    const blob: Blob = new Blob([createBackup(this.items(), now)], { type: 'application/json' });
+    const blob: Blob = new Blob([createBackup(this.items(), this.comparisons.snapshot(), now)], {
+      type: 'application/json',
+    });
     const url: string = URL.createObjectURL(blob);
     const link: HTMLAnchorElement = document.createElement('a');
     link.href = url;

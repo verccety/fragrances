@@ -10,13 +10,15 @@ import {
 import { moveItemInArray } from '@angular/cdk/drag-drop';
 import {
   Fragrance,
-  FragranceData,
   FragranceStatus,
   GrandmaStatus,
   createFragrance,
   nextGrandmaStatus,
   nextStatus,
 } from './fragrance.model';
+import { CollectionImport, createBackup, matchLegacyItems } from './fragrance.backup';
+import { ComparisonHistory, filterHistory } from './fragrance.comparisons';
+import { RefineProgress } from './fragrance.refine-progress';
 import { FragranceStorage } from './fragrance.storage';
 
 export interface CollectionStats {
@@ -27,6 +29,7 @@ export interface CollectionStats {
 
 @Injectable({ providedIn: 'root' })
 export class FragranceStore {
+  private readonly progress: RefineProgress = inject(RefineProgress);
   private readonly storage: FragranceStorage = inject(FragranceStorage);
   private readonly state: WritableSignal<Fragrance[]> = signal(this.storage.load());
 
@@ -113,11 +116,13 @@ export class FragranceStore {
   }
 
   public move(fromIndex: number, toIndex: number): void {
-    this.state.update((items) => {
-      const next: Fragrance[] = [...items];
-      moveItemInArray(next, fromIndex, toIndex);
-      return next;
-    });
+    const current: Fragrance[] = this.state();
+    const next: Fragrance[] = [...current];
+    moveItemInArray(next, fromIndex, toIndex);
+    if (next.some((item, index) => item !== current[index])) {
+      this.state.set(next);
+      this.progress.manualOrder(next);
+    }
   }
 
   /** Puts fragrances in the given id order; any not listed keep their order at the end. */
@@ -132,11 +137,23 @@ export class FragranceStore {
     });
   }
 
-  public replaceAll(items: readonly FragranceData[]): void {
-    if (!this.storage.backupBeforeImport()) {
-      return;
+  public replaceAll(collection: CollectionImport): void {
+    const current: readonly Fragrance[] = this.state();
+    const history: ComparisonHistory = this.storage.history(current);
+    const items: Fragrance[] = collection.comparisons
+      ? collection.items
+      : matchLegacyItems(collection.items, current);
+    const comparisons: ComparisonHistory =
+      collection.comparisons ??
+      filterHistory(new Set(items.map((item) => item.id)), history.lastCompared, history.pairs);
+    const recovery: string | undefined =
+      history.pairs.length || Object.keys(history.lastCompared).length
+        ? createBackup(current, history)
+        : undefined;
+    if (this.storage.restore(items, comparisons, recovery)) {
+      this.state.set(items);
+      this.progress.manualOrder(items);
     }
-    this.state.set(items.map((data) => createFragrance(data)));
   }
 
   private update(id: string, change: (item: Fragrance) => Fragrance): void {

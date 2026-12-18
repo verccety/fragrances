@@ -33,7 +33,10 @@ interface Confirmation {
   anchor: string;
 }
 
-type Pending = { kind: 'position'; target: string; opponent: string; steps: number } | Confirmation;
+type Pending =
+  | { kind: 'position'; target: string; opponent: string; steps: number }
+  | { kind: 'verify'; target: string; opponent: string; upperOnLeft: boolean }
+  | Confirmation;
 
 export interface RefineSession extends Selection {
   original: readonly string[];
@@ -76,26 +79,32 @@ export function answerRefine(
     return session;
   }
 
+  const pending: Pending | null = session.pending;
+  const verifying: boolean = pending?.kind === 'verify';
+  const revising: boolean = verifying && session.votes.length > 0;
   let next: RefineSession = {
     ...session,
     pending: null,
-    asked: [...session.asked, pairKey(pair.upper, pair.lower)],
+    asked: revising ? session.asked : [...session.asked, pairKey(pair.upper, pair.lower)],
   };
-  const pending: Pending | null = session.pending;
-  if (answer !== 'skip') {
+  if (answer !== 'skip' && !(verifying && answer === 'lower')) {
     const vote: Comparison = {
       upper: pair.upper,
       lower: pair.lower,
       winner: answer === 'same' ? null : pair[answer],
     };
-    const votes: Comparison[] = [...session.votes, vote];
+    // Уточнение выбора для соседей заменяет ответ текущей сессии.
+    const votes: Comparison[] = [...(revising ? session.votes.slice(0, -1) : session.votes), vote];
     const pairs: PairStats[] = recordPairs([...session.stats.pairs.values()], votes, 0);
     next = { ...next, votes, ratings: fitRatings(session.original, pairs) };
   }
 
-  if (pending?.kind === 'position') {
-    const voted: boolean = answer !== 'skip';
-    next = checkPosition(next, pending.target, pending.steps + Number(voted), voted);
+  if (pending?.kind === 'verify') {
+    if (answer === 'lower') {
+      next = move(next, pair.lower, next.draft.indexOf(pair.upper));
+    }
+  } else if (pending?.kind === 'position') {
+    next = checkPosition(next, pending.target, pending.steps + Number(answer !== 'skip'), true);
   } else if (pending?.kind === 'confirm') {
     next = answerConfirmation(next, pending, answer);
   } else if (answer === 'lower') {
@@ -137,6 +146,12 @@ function checkReversal(next: RefineSession, pair: RefinePair, before: Ratings): 
   const down: number = a.rank - high;
   const up: number = low - b.rank;
   const displaced: boolean = Math.max(down, up) > NEAR_DISTANCE;
+  if (distance === 1 && (favourite || confident)) {
+    return {
+      ...next,
+      pending: { kind: 'verify', target: lower, opponent: upper, upperOnLeft: !pair.upperOnLeft },
+    };
+  }
   const investigate: boolean = near ? !history && displaced : uncertain || displaced;
   if (distance > FAR_DISTANCE || (draft.length > 2 * NEAR_DISTANCE && investigate)) {
     const checkUpper: boolean = displaced ? down > up : a.deviation > b.deviation;
@@ -219,7 +234,7 @@ function withNextPair(session: RefineSession, random: Random): RefineSession {
     current: {
       upper: higher ? target : opponent,
       lower: higher ? opponent : target,
-      upperOnLeft: random() < 0.5,
+      upperOnLeft: pending.kind === 'verify' ? pending.upperOnLeft : random() < 0.5,
     },
   };
 }

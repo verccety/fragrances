@@ -51,12 +51,41 @@ describe('FragranceStorage', () => {
     expect(storage.error()).toBeNull();
   });
 
+  it('keeps unsaved comparisons available for a backup and clears the warning on retry', () => {
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        { name: 'A', id: 'a' },
+        { name: 'B', id: 'b' },
+      ]),
+    );
+    const items: Fragrance[] = storage.load();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError');
+    });
+    try {
+      storage.saveHistory({
+        lastCompared: { a: 10, b: 10 },
+        pairs: [
+          { first: 'a', second: 'b', firstWins: 1, secondWins: 0, ties: 0, lastCompared: 10 },
+        ],
+      });
+    } finally {
+      write.mockRestore();
+    }
+    storage.save(items);
+    expect(storage.error()).toContain('Refine');
+    expect(storage.history(items).pairs).toHaveLength(1);
+    storage.saveHistory(storage.history(items));
+    expect(storage.error()).toBeNull();
+    expect(storage.history(items).lastCompared).toEqual({ a: 10, b: 10 });
+  });
+
   it('preserves unreadable data until an explicit import and keeps a recovery copy', () => {
     localStorage.setItem(KEY, '{broken');
     storage.save(storage.load());
     expect(localStorage.getItem(KEY)).toBe('{broken');
-    storage.backupBeforeImport();
-    storage.save([]);
+    expect(storage.restore([], { pairs: [], lastCompared: {} })).toBe(true);
     expect(localStorage.getItem('fragrance-app.before-import.v1')).toBe('{broken');
     expect(localStorage.getItem(KEY)).toBe('[]');
     expect(storage.error()).toBeNull();

@@ -1,4 +1,6 @@
-import { Page, SAMPLE, render, seed, setupApp } from '../app.testing';
+import { Page, SAMPLE, STORAGE_KEY, render, seed, setupApp } from '../app.testing';
+import { Fragrance } from '../fragrance/fragrance.model';
+import { PairStats } from '../fragrance/fragrance.comparisons';
 import { readBackup } from '../fragrance/fragrance.backup';
 import { formatList } from '../fragrance/fragrance.format';
 
@@ -56,6 +58,12 @@ describe('export', () => {
     Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true });
     Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const items: Fragrance[] = SAMPLE.map((item, index) => ({ id: 'id' + index, ...item }));
+    const pairs: PairStats[] = [
+      { first: 'id0', second: 'id1', firstWins: 2, secondWins: 1, ties: 4, lastCompared: 42 },
+    ];
+    seed(items);
+    localStorage.setItem('fragrance-app.pairs.v1', JSON.stringify(pairs));
     const page: Page = await render();
 
     try {
@@ -66,7 +74,8 @@ describe('export', () => {
       expect(link.href).toBe('blob:backup');
       expect(readBackup(await createObjectURL.mock.calls[0][0].text())).toEqual({
         ok: true,
-        items: SAMPLE,
+        items: JSON.parse(localStorage.getItem(STORAGE_KEY)!),
+        comparisons: { pairs, lastCompared: {} },
       });
     } finally {
       click.mockRestore();

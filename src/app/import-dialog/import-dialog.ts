@@ -3,7 +3,7 @@ import { DialogRef } from '@angular/cdk/dialog';
 import { DialogFrame } from '../dialog-frame/dialog-frame';
 import { FragranceData, grandmaStatus, personalStatus } from '../fragrance/fragrance.model';
 import { parseList } from '../fragrance/fragrance.format';
-import { BackupReadResult, readBackup } from '../fragrance/fragrance.backup';
+import { BackupReadResult, CollectionImport, readBackup } from '../fragrance/fragrance.backup';
 
 const PREVIEW_LIMIT: number = 5;
 
@@ -18,12 +18,13 @@ const PREVIEW_LIMIT: number = 5;
   styleUrl: './import-dialog.scss',
 })
 export class ImportDialog {
-  protected readonly dialog: DialogRef<FragranceData[]> = inject(DialogRef);
+  protected readonly dialog: DialogRef<CollectionImport> = inject(DialogRef);
   private readId: number = 0;
   protected readonly text: WritableSignal<string> = signal('');
   protected readonly fileName: WritableSignal<string | null> = signal(null);
   protected readonly fileError: WritableSignal<string | null> = signal(null);
-  protected readonly parsed: WritableSignal<FragranceData[]> = signal([]);
+  protected readonly collection: WritableSignal<CollectionImport> = signal({ items: [] });
+  protected readonly parsed: Signal<FragranceData[]> = computed(() => this.collection().items);
   protected readonly preview: Signal<FragranceData[]> = computed(() =>
     this.parsed().slice(0, PREVIEW_LIMIT),
   );
@@ -38,7 +39,7 @@ export class ImportDialog {
     this.text.set(text);
     this.fileName.set(null);
     this.fileError.set(null);
-    this.parsed.set(parseList(text));
+    this.collection.set({ items: parseList(text) });
   }
 
   protected async onFileSelected(input: HTMLInputElement): Promise<void> {
@@ -58,7 +59,7 @@ export class ImportDialog {
       const result: BackupReadResult = readBackup(content);
       if (result.ok) {
         this.fileName.set(file.name);
-        this.parsed.set(result.items);
+        this.collection.set(result);
       } else {
         this.fileError.set(`${file.name}: ${result.error}`);
       }
@@ -71,7 +72,7 @@ export class ImportDialog {
 
   protected confirm(): void {
     if (this.parsed().length) {
-      this.dialog.close(this.parsed());
+      this.dialog.close(this.collection());
     }
   }
 }

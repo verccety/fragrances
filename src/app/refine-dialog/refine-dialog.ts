@@ -1,4 +1,12 @@
-import { Component, Signal, WritableSignal, computed, inject, signal } from '@angular/core';
+import {
+  Component,
+  OnDestroy,
+  Signal,
+  WritableSignal,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { DialogFrame } from '../dialog-frame/dialog-frame';
 import { Fragrance } from '../fragrance/fragrance.model';
@@ -18,6 +26,7 @@ import {
   refineMoves,
   startRefine,
 } from '../fragrance/fragrance.refine';
+import { RefineProgress } from '../fragrance/fragrance.refine-progress';
 import { tierChange } from '../fragrance/fragrance.tiers';
 import { ComparisonCard } from '../comparison-card/comparison-card';
 
@@ -58,7 +67,8 @@ export interface RefineResult {
   templateUrl: './refine-dialog.html',
   styleUrl: './refine-dialog.scss',
 })
-export class RefineDialog {
+export class RefineDialog implements OnDestroy {
+  private readonly progress: RefineProgress = inject(RefineProgress);
   protected readonly dialog: DialogRef<RefineResult> = inject(DialogRef);
   private readonly data: RefineData = inject(DIALOG_DATA);
   protected readonly byId: ReadonlyMap<string, Fragrance> = new Map(
@@ -95,7 +105,7 @@ export class RefineDialog {
       return '';
     }
     if (pending) {
-      return 'Follow-up';
+      return pending.kind === 'verify' ? 'Confirm choice' : 'Follow-up';
     }
     const pair: PairStats | undefined = stats.pairs.get(pairKey(current.upper, current.lower));
     return !pair ? 'New pair' : isClose(pair) ? 'Close match' : 'Revisit';
@@ -121,6 +131,13 @@ export class RefineDialog {
     this.session.set(history[history.length - 1]);
     this.history.set(history.slice(0, -1));
     this.summaryRequested.set(false);
+  }
+
+  public ngOnDestroy(): void {
+    const { votes, moved, original, pending }: RefineSession = this.session();
+    if (this.history()[0]?.pending && !votes.length && !moved.length) {
+      this.progress.remember(original, pending);
+    }
   }
 
   protected finish(): void {

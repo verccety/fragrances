@@ -1,6 +1,16 @@
-import { Page, SAMPLE, STORAGE_KEY, render, savedItems, seed, setupApp } from '../app.testing';
-import { FragranceData } from '../fragrance/fragrance.model';
-import { createBackup } from '../fragrance/fragrance.backup';
+import {
+  Page,
+  SAMPLE,
+  STORAGE_KEY,
+  reload,
+  render,
+  savedItems,
+  seed,
+  setupApp,
+} from '../app.testing';
+import { Fragrance, FragranceData } from '../fragrance/fragrance.model';
+import { ComparisonHistory } from '../fragrance/fragrance.comparisons';
+import { createBackup, readBackup } from '../fragrance/fragrance.backup';
 
 beforeEach(setupApp);
 
@@ -160,6 +170,22 @@ describe('import', () => {
       { name: 'Nishane Hacivat', status: 'dislike', grandmaStatus: 'indifferent' },
     ];
 
+    const legacyFile: string = JSON.stringify({
+      app: 'fragrance-collection',
+      version: 2,
+      items: BACKUP_ITEMS,
+    });
+    const pairsKey: string = 'fragrance-app.pairs.v1';
+    const timesKey: string = 'fragrance-app.compared.v1';
+    const history: ComparisonHistory = {
+      lastCompared: { a: 123, b: 123 },
+      pairs: [{ first: 'a', second: 'b', firstWins: 3, secondWins: 1, ties: 2, lastCompared: 123 }],
+    };
+    const original: Fragrance[] = [
+      { id: 'a', ...SAMPLE[0] },
+      { id: 'b', ...SAMPLE[1] },
+    ];
+
     async function chooseFile(page: Page, content: string, name: string): Promise<void> {
       const input = page.query<HTMLInputElement>('.modal__file-input');
       const file = new File([content], name, { type: 'application/json' });
@@ -171,6 +197,92 @@ describe('import', () => {
         expect(page.exists('.modal__preview') || page.exists('.modal__error')).toBe(true);
       });
     }
+
+    it('restores a v3 file over another collection, then updates the same pair after reload', async () => {
+      const page: Page = await render();
+      const items: Fragrance[] = [...original].reverse();
+      await page.click('.btn--import');
+      await chooseFile(page, createBackup(items, history), 'ranking.json');
+      expect(confirmButton(page).textContent).toContain('Replace List and Refine History');
+      await page.click(confirmButton(page));
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(items);
+      expect(JSON.parse(localStorage.getItem(timesKey)!)).toEqual(history.lastCompared);
+      expect(JSON.parse(localStorage.getItem(pairsKey)!)).toEqual(history.pairs);
+      const fresh: Page = await reload();
+      await fresh.click('.btn--refine');
+      await fresh.click('.refine__same');
+      await fresh.click('.refine__apply');
+      expect(JSON.parse(localStorage.getItem(pairsKey)!)).toEqual([
+        expect.objectContaining({ first: 'a', second: 'b', firstWins: 3, secondWins: 1, ties: 3 }),
+      ]);
+    });
+
+    it('keeps uniquely matched IDs and comparisons on a v2 reimport and backs up prior history', async () => {
+      seed(original);
+      localStorage.setItem(pairsKey, JSON.stringify(history.pairs));
+      localStorage.setItem(timesKey, JSON.stringify(history.lastCompared));
+      const page: Page = await render();
+      await page.click('.btn--import');
+      await chooseFile(
+        page,
+        JSON.stringify({ version: 2, items: [SAMPLE[1], SAMPLE[0]] }),
+        'old.json',
+      );
+      await page.click(confirmButton(page));
+      expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual([...original].reverse());
+      expect(JSON.parse(localStorage.getItem(pairsKey)!)).toEqual(history.pairs);
+      expect(readBackup(localStorage.getItem('fragrance-app.before-import.v1')!)).toEqual({
+        ok: true,
+        items: original,
+        comparisons: history,
+      });
+    });
+
+    it.each([false, true])(
+      'rolls back a failed import (previous history: %s)',
+      async (hasHistory) => {
+        if (hasHistory) {
+          seed(original);
+          localStorage.setItem(pairsKey, JSON.stringify(history.pairs));
+          localStorage.setItem(timesKey, JSON.stringify(history.lastCompared));
+        }
+        const page: Page = await render();
+        const before: string | null = localStorage.getItem(STORAGE_KEY);
+        await page.click('.btn--import');
+        const incoming: Fragrance[] = [...original].reverse();
+        await chooseFile(
+          page,
+          createBackup(incoming, { pairs: [], lastCompared: {} }),
+          'ranking.json',
+        );
+        const set: typeof Storage.prototype.setItem = Storage.prototype.setItem;
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+          this: Storage,
+          key: string,
+          value: string,
+        ): void {
+          if (key === STORAGE_KEY) {
+            throw new DOMException('Full', 'QuotaExceededError');
+          }
+          set.call(this, key, value);
+        });
+        try {
+          await page.click(confirmButton(page));
+          expect(page.query('[role="alert"]').textContent).toContain('Import cancelled');
+          expect(localStorage.getItem(STORAGE_KEY)).toEqual(before);
+          expect(localStorage.getItem(pairsKey)).toBe(
+            hasHistory ? JSON.stringify(history.pairs) : null,
+          );
+          expect(localStorage.getItem(timesKey)).toBe(
+            hasHistory ? JSON.stringify(history.lastCompared) : null,
+          );
+          expect(localStorage.getItem('fragrance-app.before-import.v1')).toBeNull();
+          expect(page.names()).toEqual((hasHistory ? original : SAMPLE).map((item) => item.name));
+        } finally {
+          write.mockRestore();
+        }
+      },
+    );
 
     it('ignores a late file read after switching to pasted text', async () => {
       const page: Page = await render();
@@ -185,7 +297,7 @@ describe('import', () => {
       Object.defineProperty(input, 'files', { value: [file], configurable: true });
       input.dispatchEvent(new Event('change'));
       await page.type('.modal__textarea', IMPORT_TEXT);
-      complete(createBackup(BACKUP_ITEMS));
+      complete(legacyFile);
       await pending;
       await page.fixture.whenStable();
       expect(confirmButton(page).textContent!.trim()).toBe('Replace List (2 items)');
@@ -195,7 +307,7 @@ describe('import', () => {
       const page: Page = await render();
       await page.click('.btn--import');
 
-      await chooseFile(page, createBackup(BACKUP_ITEMS), 'fragrances-2026-09-30.json');
+      await chooseFile(page, legacyFile, 'fragrances-2026-09-30.json');
 
       expect(page.query('.modal__preview-label').textContent!.replace(/\s+/g, ' ').trim()).toBe(
         'Detected 3 fragrances in fragrances-2026-09-30.json',
@@ -222,7 +334,7 @@ describe('import', () => {
     it('switches back to the pasted text when typing', async () => {
       const page: Page = await render();
       await page.click('.btn--import');
-      await chooseFile(page, createBackup(BACKUP_ITEMS), 'fragrances-2026-09-30.json');
+      await chooseFile(page, legacyFile, 'fragrances-2026-09-30.json');
 
       await page.type('.modal__textarea', IMPORT_TEXT);
 

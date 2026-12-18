@@ -230,6 +230,31 @@ describe('refine ranking', () => {
       expect(pairs).toEqual([stats('f2', 'f4', 3, 0)]);
     });
 
+    it.each([
+      [1, 2],
+      [20, 21],
+    ])('verifies #%i and #%i directly, without jumping over a third item', (high, low) => {
+      const ranking: string[] = ids(low === 2 ? 2 : 25);
+      const upper: string = ranking[high - 1];
+      const lower: string = ranking[low - 1];
+      const pairs: PairStats[] = [stats(upper, lower, 4, 0)];
+      const session: RefineSession = asking(startRefine(ranking, { pairs }), upper, lower);
+      const upset: RefineSession = answerRefine(session, 'lower');
+      expect(upset.current).toEqual({ upper, lower, upperOnLeft: false });
+      expect(upset.draft).toEqual(ranking);
+      expect(answerRefine(upset, 'skip').draft).toEqual(ranking);
+      const corrected: RefineSession = answerRefine(upset, 'upper');
+      expect(corrected.draft).toEqual(ranking);
+      expect(corrected.votes).toEqual([{ upper, lower, winner: upper }]);
+
+      const confirmed: RefineSession = answerRefine(upset, 'lower');
+      expect(confirmed.draft.slice(high - 1, low)).toEqual([lower, upper]);
+      expect(confirmed.votes).toEqual([{ upper, lower, winner: lower }]);
+      expect(confirmed.asked).toHaveLength(1);
+      expect(confirmed.pending).toBeNull();
+      expect(refineMoves(confirmed)).toEqual([{ id: lower, from: low, to: high }]);
+    });
+
     it('requires confirmation when one answer contradicts strong direct or indirect evidence', () => {
       for (const pairs of [
         [stats('f2', 'f4', 8, 0)],
@@ -396,6 +421,29 @@ describe('refine ranking', () => {
 
       expect(session.pending).toBeNull();
       expect(session.draft).toEqual(order);
+    });
+
+    it('uses the confirmed estimate when the last useful comparison is skipped', () => {
+      const original: string[] = at(130);
+      const random: Random = always(0.5);
+      let session: RefineSession = startRefine(original, { pairs }, random);
+      for (let i: number = 0; i < 8; i++) {
+        session = answerRefine(session, 'lower', random);
+      }
+      expect(session.current).toMatchObject({ upper: 'f1', lower: 'target' });
+      const result: RefineSession = answerRefine(session, 'skip', random);
+      expect(result.draft).toEqual(at(2));
+      expect(result.votes).toBe(session.votes);
+      expect(result.ratings).toBe(session.ratings);
+      expect(result.pending).toBeNull();
+      expect(session.draft).toEqual(original);
+    });
+
+    it('does not resume an old upset after an unrelated recent comparison with a neighbour', () => {
+      const saved: PairStats[] = [...pairs, stats('f65', 'target', 0, 1, 2)];
+      expect(startRefine(at(130), { pairs: saved }).pending?.target).toBe('target');
+      saved.push(stats('f129', 'target', 1, 0, 3));
+      expect(startRefine(at(130), { pairs: saved }).pending).toBeNull();
     });
 
     it('continues a lookup with a new opponent after a skip or a draw', () => {

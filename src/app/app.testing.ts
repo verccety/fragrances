@@ -140,7 +140,7 @@ export async function render(): Promise<Page> {
   return new Page(fixture);
 }
 
-/** Simulates a page reload: a fresh injector, so only localStorage survives. */
+/** Simulates a page reload: a fresh injector with the same browser storage. */
 export async function reload(): Promise<Page> {
   TestBed.resetTestingModule();
   TestBed.configureTestingModule({ imports: [App] });
@@ -149,5 +149,6 @@ export async function reload(): Promise<Page> {
 
 export function setupApp(): void {
   localStorage.clear();
+  sessionStorage.clear();
   TestBed.configureTestingModule({ imports: [App] });
 }

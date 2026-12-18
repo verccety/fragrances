@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import { Dialog, DialogConfig } from '@angular/cdk/dialog';
-import { Fragrance, FragranceData, FragranceSelection } from './fragrance/fragrance.model';
+import { Fragrance, FragranceSelection } from './fragrance/fragrance.model';
+import { CollectionImport } from './fragrance/fragrance.backup';
 import { FragranceStore } from './fragrance/fragrance.store';
+import { RefineProgress } from './fragrance/fragrance.refine-progress';
 import { ComparisonLog } from './fragrance/fragrance.comparison-log';
 import { ImportDialog } from './import-dialog/import-dialog';
 import { LineDialog } from './line-dialog/line-dialog';
@@ -30,7 +32,7 @@ export class FragranceDialogs {
   private readonly dialog: Dialog = inject(Dialog);
   private readonly store: FragranceStore = inject(FragranceStore);
   private readonly comparisons: ComparisonLog = inject(ComparisonLog);
-  private lastRefine: Pick<RefineResult, 'order' | 'followUp'> | null = null;
+  private readonly progress: RefineProgress = inject(RefineProgress);
 
   public open(request: DialogRequest): void {
     if (this.dialog.openDialogs.length) {
@@ -41,13 +43,13 @@ export class FragranceDialogs {
     switch (request.kind) {
       case 'import':
         this.dialog
-          .open<FragranceData[]>(ImportDialog, {
+          .open<CollectionImport>(ImportDialog, {
             ...OPTIONS,
             autoFocus: '.modal__textarea',
           })
-          .closed.subscribe((items) => {
-            if (items) {
-              this.store.replaceAll(items);
+          .closed.subscribe((collection) => {
+            if (collection) {
+              this.store.replaceAll(collection);
             }
           });
         break;
@@ -58,23 +60,20 @@ export class FragranceDialogs {
             data: {
               ranking,
               comparisons: this.comparisons.snapshot(),
-              followUp:
-                this.lastRefine?.order.length === ranking.length &&
-                this.lastRefine.order.every((id, index) => id === ranking[index].id)
-                  ? this.lastRefine.followUp
-                  : undefined,
+              followUp: this.progress.forRanking(ranking),
             },
           })
           .closed.subscribe((result) => {
             if (!result) {
               return;
             }
-            if (result.order.some((id, index) => id !== ranking[index].id)) {
+            const reordered: boolean = result.order.some((id, index) => id !== ranking[index].id);
+            if (reordered) {
               this.store.reorder(result.order);
             }
             this.comparisons.record(result.votes);
-            if (result.votes.length) {
-              this.lastRefine = { order: result.order, followUp: result.followUp };
+            if (result.votes.length || reordered) {
+              this.progress.remember(result.order, result.followUp);
             }
           });
         break;

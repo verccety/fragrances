@@ -56,7 +56,10 @@
   <div class="modal__actions">
     <button class="btn btn--cancel" (click)="dialog.close()">Cancel</button>
     <button class="btn btn--confirm" [disabled]="parsed().length === 0" (click)="confirm()">
-      Replace List ({{ parsed().length }} items)
+      {{ collection().comparisons ? 'Replace List and Refine History' : 'Replace List' }} ({{
+        parsed().length
+      }}
+      items)
     </button>
   </div>
 </app-dialog-frame>

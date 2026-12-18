@@ -1,5 +1,6 @@
-import { FragranceData, createFragrance } from './fragrance.model';
-import { backupFileName, createBackup, readBackup } from './fragrance.backup';
+import { Fragrance, FragranceData, createFragrance } from './fragrance.model';
+import { backupFileName, createBackup, matchLegacyItems, readBackup } from './fragrance.backup';
+import { ComparisonHistory, PairStats } from './fragrance.comparisons';
 import { INITIAL_FRAGRANCES } from './fragrance.data';
 
 const ITEMS: FragranceData[] = [
@@ -7,32 +8,38 @@ const ITEMS: FragranceData[] = [
   { name: 'Xerjoff Naxos', status: null, grandmaStatus: 'unknown' },
 ];
 
+const identified: Fragrance[] = [
+  createFragrance({ ...ITEMS[0], line: 'Creed Aventus' }, 'a'),
+  createFragrance(ITEMS[1], 'b'),
+];
+const comparisons: ComparisonHistory = {
+  lastCompared: { a: 12, b: 12 },
+  pairs: [{ first: 'a', second: 'b', firstWins: 1, secondWins: 3, ties: 2, lastCompared: 12 }],
+};
+
 describe('createBackup', () => {
-  it('writes the list with app, version and export time', () => {
-    const now = new Date('2026-09-30T12:34:56.000Z');
-
-    expect(JSON.parse(createBackup(ITEMS, now))).toEqual({
+  it('round-trips IDs, order, lines, statuses and the full Refine history in v3', () => {
+    const now: Date = new Date('2026-09-30T12:34:56.000Z');
+    const items: Fragrance[] = [...identified].reverse();
+    const text: string = createBackup(items, comparisons, now);
+    expect(JSON.parse(text)).toEqual({
       app: 'fragrance-collection',
-      version: 2,
-      exportedAt: '2026-09-30T12:34:56.000Z',
-      items: ITEMS,
+      version: 3,
+      exportedAt: now.toISOString(),
+      items,
+      comparisons,
     });
+    expect(readBackup(text)).toEqual({ ok: true, items, comparisons });
   });
 
-  it('leaves out ids', () => {
-    const backup = JSON.parse(createBackup([createFragrance(ITEMS[0], 'some-id')]));
-
-    expect(backup.items).toEqual([ITEMS[0]]);
-  });
-
-  it('keeps lines and writes no key for fragrances outside a line', () => {
-    const items: FragranceData[] = [{ ...ITEMS[0], line: 'Creed Aventus' }, ITEMS[1]];
-
-    const backup = JSON.parse(createBackup(items));
-
-    expect(backup.items).toEqual(items);
-    expect('line' in backup.items[1]).toBe(false);
-    expect(readBackup(createBackup(items))).toEqual({ ok: true, items });
+  it('does not assign old answers to ambiguous names in a legacy list', () => {
+    const duplicate: Fragrance = createFragrance(ITEMS[0], 'c');
+    const matched: Fragrance[] = matchLegacyItems(ITEMS, [...identified, duplicate]);
+    expect(['a', 'c']).not.toContain(matched[0].id);
+    expect(matched[1].id).toBe('b');
+    const repeated: Fragrance[] = matchLegacyItems([...ITEMS, ITEMS[0]], identified);
+    expect(repeated.map((item) => item.id)).not.toContain('a');
+    expect(new Set(repeated.map((item) => item.id)).size).toBe(3);
   });
 });
 
@@ -43,11 +50,35 @@ describe('backupFileName', () => {
 });
 
 describe('readBackup', () => {
-  it('round-trips the default collection', () => {
-    expect(readBackup(createBackup(INITIAL_FRAGRANCES))).toEqual({
-      ok: true,
+  it('reads the v2 collection with lines', () => {
+    const text: string = JSON.stringify({
+      app: 'fragrance-collection',
+      version: 2,
       items: INITIAL_FRAGRANCES,
     });
+    expect(readBackup(text)).toEqual({ ok: true, items: INITIAL_FRAGRANCES });
+  });
+
+  it('rejects broken v3 items and history instead of silently restoring a partial backup', () => {
+    const pair: PairStats = comparisons.pairs[0];
+    const valid: { version: number; items: Fragrance[]; comparisons: ComparisonHistory } = {
+      version: 3,
+      items: identified,
+      comparisons,
+    };
+    for (const invalid of [
+      { ...valid, items: [identified[0], identified[0]] },
+      { ...valid, items: ITEMS },
+      { ...valid, items: [{ ...identified[0], name: 7 }, identified[1]] },
+      { ...valid, items: [{ ...identified[0], status: 'invalid' }, identified[1]] },
+      { ...valid, comparisons: null },
+      { ...valid, comparisons: { ...comparisons, lastCompared: { c: 10 } } },
+      { ...valid, comparisons: { ...comparisons, pairs: [pair, pair] } },
+      { ...valid, comparisons: { ...comparisons, pairs: [{ ...pair, second: 'missing' }] } },
+      { ...valid, comparisons: { ...comparisons, pairs: [{ ...pair, ties: -1 }] } },
+    ]) {
+      expect(readBackup(JSON.stringify(invalid)).ok).toBe(false);
+    }
   });
 
   it('accepts a bare array such as a copy of the saved localStorage value', () => {
@@ -71,7 +102,11 @@ describe('readBackup', () => {
 
     expect(readBackup(text)).toEqual({
       ok: true,
-      items: [ITEMS[0], ITEMS[1], { ...ITEMS[1], name: 'Kilian Smoking Hot', line: 'Kilian Smoking' }],
+      items: [
+        ITEMS[0],
+        ITEMS[1],
+        { ...ITEMS[1], name: 'Kilian Smoking Hot', line: 'Kilian Smoking' },
+      ],
     });
   });
 
@@ -100,7 +135,7 @@ describe('readBackup', () => {
     ['only unreadable entries', '[{"name":""},null]', 'No fragrances found in this file.'],
     [
       'a newer format version',
-      JSON.stringify({ version: 3, items: ITEMS }),
+      JSON.stringify({ version: 4, items: ITEMS }),
       'This backup was made by a newer version of the app.',
     ],
   ])('rejects %s', (_, text, error) => {

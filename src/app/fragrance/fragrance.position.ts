@@ -1,6 +1,6 @@
 import { Comparison, PairStats, pairKey, recordPairs, totalAnswers } from './fragrance.comparisons';
 import { NEAR_DISTANCE, Selection } from './fragrance.pair-selection';
-import { Rating } from './fragrance.rating';
+import { Rating, fitRatings } from './fragrance.rating';
 
 export type PositionStep = { opponent: string } | { index: number };
 
@@ -20,14 +20,19 @@ export function resumeTarget(session: Selection): string | null {
   const { draft, ratings, stats }: Selection = session;
   const positions: Map<string, number> = new Map(draft.map((id, i) => [id, i]));
   let latest: number = 0;
-  const times: Map<string, number> = new Map();
+  const recent: Set<string> = new Set();
   for (const pair of stats.pairs.values()) {
-    latest = Math.max(latest, pair.lastCompared);
-    for (const id of [pair.first, pair.second]) {
-      times.set(id, Math.max(times.get(id) ?? 0, pair.lastCompared));
+    if (pair.lastCompared > latest) {
+      latest = pair.lastCompared;
+      recent.clear();
+    }
+    if (pair.lastCompared === latest) {
+      recent.add(pair.first).add(pair.second);
     }
   }
 
+  let previous: string | null = null;
+  let previousShift: number = NEAR_DISTANCE;
   let best: number = NEAR_DISTANCE;
   let target: string | null = null;
   for (const pair of stats.pairs.values()) {
@@ -46,12 +51,33 @@ export function resumeTarget(session: Selection): string | null {
     const up: number = low - ratings.get(winner)!.rank;
     const down: number = ratings.get(loser)!.rank - high;
     const id: string = up >= down ? winner : loser;
-    if (times.get(id) === latest && Math.max(up, down) > best) {
+    const shift: number = Math.max(up, down);
+    if (pair.lastCompared === latest && shift > best) {
       target = id;
-      best = Math.max(up, down);
+      best = shift;
+    } else if (pair.lastCompared < latest && recent.has(id) && shift > previousShift) {
+      previous = id;
+      previousShift = shift;
     }
   }
-  return target;
+  if (target || !previous) {
+    return target;
+  }
+
+  // Старый результат учитываем, только если последняя сессия ответила на ожидаемый вопрос поиска.
+  const prior: Map<string, PairStats> = new Map(
+    [...stats.pairs].filter(([, pair]) => pair.lastCompared < latest),
+  );
+  const before: Selection = {
+    ...session,
+    stats: { ...stats, pairs: prior },
+    ratings: fitRatings(draft, [...prior.values()]),
+  };
+  const expected: PositionStep = locate(before, previous, 0);
+  return 'opponent' in expected &&
+    stats.pairs.get(pairKey(previous, expected.opponent))?.lastCompared === latest
+    ? previous
+    : null;
 }
 
 function evidenceFor(session: Selection, target: string, others: string[]): Map<string, Evidence> {

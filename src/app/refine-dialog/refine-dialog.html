@@ -86,7 +86,7 @@
           Keep going
         </button>
       }
-      @if (session().votes.length) {
+      @if (session().votes.length || moves().length) {
         <button class="btn btn--cancel refine__cancel" (click)="dialog.close()">Cancel</button>
       }
       <button class="btn btn--confirm refine__apply" (click)="finish()">
