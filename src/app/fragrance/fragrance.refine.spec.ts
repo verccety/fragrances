@@ -130,6 +130,17 @@ describe('refine ranking', () => {
       expect(answerRefine(session, 'skip', always(0)).current).not.toEqual(session.current);
     });
 
+    it('revisits a long-running split less often while keeping it eligible', () => {
+      const order: string[] = ids(10);
+      const pick = (wins: number, roll: number): RefinePair | null =>
+        startRefine(order, { pairs: [stats('f1', 'f2', wins, wins)] }, always(roll)).current;
+      const split: RefinePair = { upper: 'f1', lower: 'f2', upperOnLeft: true };
+
+      expect(pick(3, 0.05)).toEqual(split);
+      expect(pick(50, 0.05)).not.toEqual(split);
+      expect(pick(50, 0.01)).toEqual(split);
+    });
+
     it('reviews the more informative close pair first, including ties, within the distance limit', () => {
       const tied: PairStats = { ...stats('f2', 'f3', 0, 0, 4), ties: 1 };
       const pairs: PairStats[] = [stats('f1', 'f40', 1, 1, 1), stats('f4', 'f5', 2, 1, 3), tied];
@@ -242,7 +253,12 @@ describe('refine ranking', () => {
       const upset: RefineSession = answerRefine(session, 'lower');
       expect(upset.current).toEqual({ upper, lower, upperOnLeft: false });
       expect(upset.draft).toEqual(ranking);
-      expect(answerRefine(upset, 'skip').draft).toEqual(ranking);
+      const skipped: RefineSession = answerRefine(upset, 'skip');
+      expect(skipped.draft).toEqual(ranking);
+      expect(skipped.votes).toEqual([]);
+      expect(skipped.ratings).toEqual(session.ratings);
+      expect(skipped.asked).toEqual(upset.asked);
+      expect(skipped.pending).toBeNull();
       const corrected: RefineSession = answerRefine(upset, 'upper');
       expect(corrected.draft).toEqual(ranking);
       expect(corrected.votes).toEqual([{ upper, lower, winner: upper }]);
@@ -253,6 +269,21 @@ describe('refine ranking', () => {
       expect(confirmed.asked).toHaveLength(1);
       expect(confirmed.pending).toBeNull();
       expect(refineMoves(confirmed)).toEqual([{ id: lower, from: low, to: high }]);
+    });
+
+    it('discards only the tentative vote when skipping a verification', () => {
+      const pairs: PairStats[] = [stats('f1', 'f2', 4, 0)];
+      const first: RefineSession = answerRefine(
+        asking(startRefine(order, { pairs }), 'f3', 'f4'),
+        'upper',
+      );
+      const upset: RefineSession = answerRefine(asking(first, 'f1', 'f2'), 'lower');
+      const skipped: RefineSession = answerRefine(upset, 'skip');
+
+      expect(skipped.votes).toEqual(first.votes);
+      expect(skipped.ratings).toEqual(first.ratings);
+      expect(upset.votes).toHaveLength(2);
+      expect(recordPairs(pairs, skipped.votes, 2)).toEqual([...pairs, stats('f3', 'f4', 1, 0, 2)]);
     });
 
     it('requires confirmation when one answer contradicts strong direct or indirect evidence', () => {

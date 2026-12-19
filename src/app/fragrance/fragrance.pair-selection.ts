@@ -134,21 +134,21 @@ function priority(
     const pivot: number = a.answers ? upper.index + 1 : lower.index;
     score = 1 - Math.abs(pivot / size - 0.5);
   } else {
-    const gain: number = informationGain(a, b);
     const spread: number = (a.rankSpread + b.rankSpread) / 2;
     const mismatch: number = Math.max(0, a.rank - upper.index, lower.index - b.rank) / size;
     const repeats: number = pair
       ? totalAnswers(pair) + 2 * Math.abs(pair.firstWins - pair.secondWins)
       : 0;
-    score = (gain * (1 + spread + mismatch)) / Math.sqrt(1 + repeats);
+    const adjustedGain: number = informationGain(a, b) / Math.sqrt(1 + repeats);
+    score = adjustedGain * (1 + spread + mismatch);
 
-    // Чем меньше информации даст повторная проверка спорной пары, тем реже она выпадает.
+    // С каждым ответом уменьшаем и шанс внеочередной проверки спорной пары.
     if (
       !recent &&
       pair &&
       isClose(pair) &&
       lower.index - upper.index <= FAR_DISTANCE &&
-      roll < gain
+      roll < adjustedGain
     ) {
       score += 1;
     }

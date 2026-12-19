@@ -109,27 +109,49 @@ describe('refining the ranking', () => {
     expect(savedPairs()).toEqual(saved);
   });
 
+  async function openLeaderCheck(reopen: boolean): Promise<Page> {
+    seed(withIds.slice(0, 2));
+    localStorage.setItem(
+      PAIRS_KEY,
+      JSON.stringify([
+        { first: 'id0', second: 'id1', firstWins: 5, secondWins: 0, ties: 0, lastCompared: 1 },
+      ]),
+    );
+    const page: Page = await render();
+    await open(page);
+    const cards: string[] = cardNames(page);
+    await choose(page, 'lower');
+    if (reopen) {
+      await page.click('.refine__done');
+      await page.click('.refine__apply');
+      await open(page);
+    }
+    expect(text(page, '.refine__label')).toBe('Confirm choice');
+    expect(cardNames(page)).toEqual(cards.reverse());
+    return page;
+  }
+
+  it.each([false, true])(
+    'skips a change of leader without changing saved answers (reopen: %s)',
+    async (reopen: boolean) => {
+      const page: Page = await openLeaderCheck(reopen);
+      const before: PairStats[] = savedPairs();
+      await page.click('.refine__skip');
+      expect(text(page, '.refine__apply')).toBe('Close');
+      await page.click('.refine__back');
+      expect(text(page, '.refine__label')).toBe('Confirm choice');
+      await page.click('.refine__skip');
+      await page.click('.refine__apply');
+      expect(savedPairs()).toEqual(before);
+      expect(savedPairs()[0].secondWins).toBe(reopen ? 1 : 0);
+      expect(page.names()[0]).toBe(withIds[0].name);
+    },
+  );
+
   it.each([false, true])(
     'confirms a change of leader with one vote (reopen: %s)',
-    async (reopen) => {
-      seed(withIds.slice(0, 2));
-      localStorage.setItem(
-        PAIRS_KEY,
-        JSON.stringify([
-          { first: 'id0', second: 'id1', firstWins: 5, secondWins: 0, ties: 0, lastCompared: 1 },
-        ]),
-      );
-      const page: Page = await render();
-      await open(page);
-      const cards: string[] = cardNames(page);
-      await choose(page, 'lower');
-      if (reopen) {
-        await page.click('.refine__done');
-        await page.click('.refine__apply');
-        await open(page);
-      }
-      expect(text(page, '.refine__label')).toBe('Confirm choice');
-      expect(cardNames(page)).toEqual(cards.reverse());
+    async (reopen: boolean) => {
+      const page: Page = await openLeaderCheck(reopen);
       await choose(page, 'lower');
       expect(page.names()[0]).toBe(withIds[0].name);
       await page.click('.refine__apply');

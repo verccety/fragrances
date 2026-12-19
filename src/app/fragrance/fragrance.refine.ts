@@ -87,23 +87,26 @@ export function answerRefine(
     pending: null,
     asked: revising ? session.asked : [...session.asked, pairKey(pair.upper, pair.lower)],
   };
-  if (answer !== 'skip' && !(verifying && answer === 'lower')) {
+  if (verifying && answer === 'lower') {
+    return withNextPair(move(next, pair.lower, next.draft.indexOf(pair.upper)), random);
+  }
+
+  // При перепроверке соседей заменяем пробный голос, а при пропуске снимаем его.
+  let votes: readonly Comparison[] = revising ? session.votes.slice(0, -1) : session.votes;
+  if (answer !== 'skip') {
     const vote: Comparison = {
       upper: pair.upper,
       lower: pair.lower,
       winner: answer === 'same' ? null : pair[answer],
     };
-    // Уточнение выбора для соседей заменяет ответ текущей сессии.
-    const votes: Comparison[] = [...(revising ? session.votes.slice(0, -1) : session.votes), vote];
+    votes = [...votes, vote];
+  }
+  if (votes !== session.votes) {
     const pairs: PairStats[] = recordPairs([...session.stats.pairs.values()], votes, 0);
     next = { ...next, votes, ratings: fitRatings(session.original, pairs) };
   }
 
-  if (pending?.kind === 'verify') {
-    if (answer === 'lower') {
-      next = move(next, pair.lower, next.draft.indexOf(pair.upper));
-    }
-  } else if (pending?.kind === 'position') {
+  if (pending?.kind === 'position') {
     next = checkPosition(next, pending.target, pending.steps + Number(answer !== 'skip'), true);
   } else if (pending?.kind === 'confirm') {
     next = answerConfirmation(next, pending, answer);
